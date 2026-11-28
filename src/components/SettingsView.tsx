@@ -7,7 +7,14 @@ import {
 } from '../lib/api';
 import { toArabicDigits } from '../lib/arabic';
 import { clearAllCaches, getCacheStats } from '../lib/cache';
+import {
+  CURRENT_VERSION,
+  fetchLatestRelease,
+  getUpdateSummary,
+  isNewerVersion,
+} from '../lib/updateCheck';
 import type { AppSettings, Reciter, ThemeMode } from '../types/quran';
+import type { UpdateInfo } from '../lib/updateCheck';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -26,6 +33,10 @@ export function SettingsView({
   } | null>(null);
   const [clearing, setClearing] = useState(false);
   const [clearedNotice, setClearedNotice] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<
+    'idle' | 'checking' | 'latest' | 'available' | 'error'
+  >('idle');
+  const [latestUpdate, setLatestUpdate] = useState<UpdateInfo | null>(null);
 
   const refreshStats = useCallback(async () => {
     const stats = await getCacheStats();
@@ -46,6 +57,22 @@ export function SettingsView({
       setTimeout(() => setClearedNotice(false), 3000);
     } finally {
       setClearing(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setUpdateStatus('checking');
+    setLatestUpdate(null);
+    const info = await fetchLatestRelease();
+    if (!info) {
+      setUpdateStatus('error');
+      return;
+    }
+    if (isNewerVersion(info.version, CURRENT_VERSION)) {
+      setLatestUpdate(info);
+      setUpdateStatus('available');
+    } else {
+      setUpdateStatus('latest');
     }
   };
 
@@ -243,6 +270,69 @@ export function SettingsView({
             </span>
           )}
         </div>
+      </section>
+
+      {/* Updates */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-3">
+        <h2 className="text-sm font-bold text-black dark:text-white">التحديثات</h2>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+            الإصدار الحالي
+          </span>
+          <span
+            dir="ltr"
+            className="text-xs font-bold tabular-nums text-black dark:text-white"
+          >
+            {CURRENT_VERSION}
+          </span>
+        </div>
+        <div>
+          <button
+            type="button"
+            disabled={updateStatus === 'checking'}
+            onClick={() => void handleCheckUpdate()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-white dark:text-black"
+          >
+            {updateStatus === 'checking' && (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            )}
+            <span>التحقق من وجود تحديث</span>
+          </button>
+        </div>
+        {updateStatus === 'latest' && (
+          <p className="text-xs font-semibold text-black dark:text-white">
+            إصدارك هو الأحدث
+          </p>
+        )}
+        {updateStatus === 'error' && (
+          <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+            تعذّر التحقق من وجود تحديث، تحقق من اتصالك بالإنترنت وحاول مجدداً
+          </p>
+        )}
+        {updateStatus === 'available' && latestUpdate && (
+          <div className="space-y-2 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
+            <p className="text-xs font-bold text-black dark:text-white">
+              يوجد تحديث جديد {latestUpdate.version}
+            </p>
+            {getUpdateSummary(latestUpdate.body) && (
+              <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                {getUpdateSummary(latestUpdate.body)}
+              </p>
+            )}
+            <div>
+              <button
+                type="button"
+                onClick={() =>
+                  window.open(latestUpdate.apkUrl, '_blank', 'noopener,noreferrer')
+                }
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-black"
+              >
+                <span>تحديث</span>
+                <ExternalLink className="h-4 w-4 shrink-0" />
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* About & Real API Data Sources */}
