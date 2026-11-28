@@ -10,6 +10,8 @@ import { AudioProvider, useAudio } from './context/AudioContext';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { fetchFiveReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString } from './lib/arabic';
+import { checkUpdateForLaunch, dismissUpdateForToday, getUpdateSummary } from './lib/updateCheck';
+import type { UpdateInfo } from './lib/updateCheck';
 import type {
   AppSettings,
   AppTab,
@@ -48,6 +50,8 @@ function AppShell() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('mushaf');
   const [mushafControlsVisible, setMushafControlsVisible] = useState(false);
+  // Update check: launch card state
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [settings, setSettings] = useLocalStorage<AppSettings>(
     'sadiq_settings_v1',
     DEFAULT_SETTINGS
@@ -146,6 +150,17 @@ function AppShell() {
     void loadMeta();
     void loadReciters();
   }, [loadMeta, loadReciters]);
+
+  // Automatic update check on launch (at most once a day, silent on failure)
+  useEffect(() => {
+    let cancelled = false;
+    void checkUpdateForLaunch().then((info) => {
+      if (!cancelled) setUpdateInfo(info);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Daily Wird Browser Notification Scheduler
   const lastNotifiedDateRef = useRef<string | null>(null);
@@ -303,6 +318,46 @@ function AppShell() {
           onUpdateSettings={setSettings}
           reciters={reciters}
         />
+      )}
+
+      {updateInfo && (
+        <div
+          role="region"
+          aria-label="تحديث جديد متوفر"
+          className={`fixed inset-x-3 z-50 mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 ${
+            activeTrack ? 'bottom-44' : 'bottom-20'
+          }`}
+        >
+          <p className="text-sm font-bold text-black dark:text-white">
+            يوجد تحديث جديد {updateInfo.version}
+          </p>
+          {getUpdateSummary(updateInfo.body) && (
+            <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+              {getUpdateSummary(updateInfo.body)}
+            </p>
+          )}
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                window.open(updateInfo.apkUrl, '_blank', 'noopener,noreferrer')
+              }
+              className="min-h-[40px] flex-1 rounded-xl bg-black px-4 text-xs font-bold text-white dark:bg-white dark:text-black"
+            >
+              تحديث
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                dismissUpdateForToday(updateInfo.version);
+                setUpdateInfo(null);
+              }}
+              className="min-h-[40px] flex-1 rounded-xl border border-neutral-200 px-4 text-xs font-bold text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
+            >
+              لا تذكرني اليوم
+            </button>
+          </div>
+        </div>
       )}
 
       <MiniPlayer />
