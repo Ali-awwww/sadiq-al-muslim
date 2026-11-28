@@ -8,7 +8,7 @@
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.4.9';
+export const CURRENT_VERSION = '1.4.10';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
@@ -22,7 +22,7 @@ export interface UpdateInfo {
 }
 
 const LATEST_URL = 'https://apps-showcase.pages.dev/api/latest';
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 30000;
 const LAST_CHECK_KEY = 'sadiq_update_last_check_v1';
 const DISMISSED_KEY = 'sadiq_update_dismissed_v1';
 
