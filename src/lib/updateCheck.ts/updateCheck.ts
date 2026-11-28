@@ -1,0 +1,202 @@
+/**
+ * فحص التحديث داخل التطبيق.
+ *
+ * يجلب أحدث إصدار من معرض التطبيقات ويقارنه بالإصدار الحالي للتطبيق.
+ * أي فشل في الجلب (لا إنترنت، انتهاء المهلة، رد سيئ) يفشل بصمت ويرجع
+ * null، ولا يوقف التطبيق أبداً.
+ */
+
+// الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
+// package.json و android/app/build.gradle (versionName و versionCode).
+export const CURRENT_VERSION = '1.4.9';
+
+export interface UpdateInfo {
+  /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
+  version: string;
+  /** الوسم كما جاء من الخادم، مثل «v1.4.9». */
+  tag: string;
+  /** رابط ملف APK للتحديث. */
+  apkUrl: string;
+  /** نص «الجديد في هذا الإصدار» كما جاء من الخادم. */
+  body: string;
+}
+
+const LATEST_URL = 'https://apps-showcase.pages.dev/api/latest';
+const FETCH_TIMEOUT_MS = 8000;
+const LAST_CHECK_KEY = 'sadiq_update_last_check_v1';
+const DISMISSED_KEY = 'sadiq_update_dismissed_v1';
+
+function getTodayKey(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // التخزين غير متاح: تجاهل بصمت ولا توقف التطبيق.
+  }
+}
+
+/** يزيل حرف «v» من البداية والفراغات حول الإصدار. */
+export function normalizeVersion(version: string): string {
+  return version.trim().replace(/^[vV]/, '');
+}
+
+/**
+ * يقارن إصدارين رقمياً جزءاً بجزء (1.4.10 أكبر من 1.4.9).
+ * يرجع رقماً موجباً إذا كان الأول أحدث، وسالباً إذا كان أقدم، وصفراً عند التساوي.
+ * لا يقارن النصوص حرفياً أبداً.
+ */
+export function compareVersions(a: string, b: string): number {
+  const parse = (version: string): number[] =>
+    normalizeVersion(version)
+      .split(/[-+]/, 1)[0]
+      .split('.')
+      .map((part) => {
+        const num = Number.parseInt(part, 10);
+        return Number.isNaN(num) ? 0 : num;
+      });
+  const partsA = parse(a);
+  const partsB = parse(b);
+  const length = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < length; i++) {
+    const diff = (partsA[i] ?? 0) - (partsB[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export function isNewerVersion(latest: string, current: string): boolean {
+  return compareVersions(latest, current) > 0;
+}
+
+/** أول سطر غير فارغ من نص الجديد، مختصراً إلى 90 حرفاً. */
+export function getUpdateSummary(body: string, maxLength = 90): string {
+  const firstLine =
+    body
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? '';
+  if (firstLine.length <= maxLength) return firstLine;
+  return `${firstLine.slice(0, maxLength).trimEnd()}…`;
+}
+
+interface LatestApiItem {
+  repo?: unknown;
+  tag?: unknown;
+  apkUrl?: unknown;
+  body?: unknown;
+}
+
+function findLatestItem(data: unknown): LatestApiItem | null {
+  const list: unknown[] = Array.isArray(data)
+    ? data
+    : Array.isArray((data as { apps?: unknown } | null)?.apps)
+      ? (data as { apps: unknown[] }).apps
+      : data && typeof data === 'object'
+        ? [data]
+        : [];
+  const item = list.find(
+    (entry) =>
+      !!entry &&
+      typeof entry === 'object' &&
+      (entry as LatestApiItem).repo === 'sadiq-al-muslim',
+  );
+  return (item as LatestApiItem | undefined) ?? null;
+}
+
+/**
+ * يجلب أحدث إصدار معلن لهذا التطبيق من الخادم، سواء كان أحدث من
+ * الإصدار الحالي أم لا. يرجع null عند أي فشل (لا إنترنت، انتهاء
+ * المهلة، رد سيئ) — بصمت دائماً.
+ */
+export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    FETCH_TIMEOUT_MS,
+  );
+  try {
+    const response = await fetch(LATEST_URL, { signal: controller.signal });
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    const item = findLatestItem(data);
+    if (!item || typeof item.tag !== 'string' || typeof item.apkUrl !== 'string') {
+      return null;
+    }
+    const version = normalizeVersion(item.tag);
+    if (!version || !item.apkUrl) return null;
+    return {
+      version,
+      tag: item.tag,
+      apkUrl: item.apkUrl,
+      body: typeof item.body === 'string' ? item.body : '',
+    };
+  } catch {
+    // لا إنترنت أو انتهاء المهلة أو رد سيئ: فشل صامت.
+    return null;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * يجلب أحدث إصدار ويرجعه فقط إذا كان أحدث من الإصدار الحالي،
+ * و null في غير ذلك أو عند أي فشل — بصمت دائماً.
+ */
+export async function fetchLatestUpdate(): Promise<UpdateInfo | null> {
+  const latest = await fetchLatestRelease();
+  if (!latest || !isNewerVersion(latest.version, CURRENT_VERSION)) return null;
+  return latest;
+}
+
+/**
+ * الفحص التلقائي عند فتح التطبيق: مرة واحدة في اليوم كحد أقصى.
+ * يرجع معلومات التحديث عند وجود تحديث أحدث لم يُضغط «لا تذكرني اليوم»
+ * له اليوم، و null في غير ذلك — دون أن يوقف التطبيق أبداً.
+ */
+export async function checkUpdateForLaunch(): Promise<UpdateInfo | null> {
+  try {
+    const today = getTodayKey();
+    if (readStored(LAST_CHECK_KEY) === today) return null;
+    writeStored(LAST_CHECK_KEY, today);
+    const update = await fetchLatestUpdate();
+    if (!update) return null;
+    if (isDismissedToday(update.version)) return null;
+    return update;
+  } catch {
+    return null;
+  }
+}
+
+/** يخزّن تاريخ اليوم والإصدار عند الضغط على «لا تذكرني اليوم». */
+export function dismissUpdateForToday(version: string): void {
+  writeStored(
+    DISMISSED_KEY,
+    JSON.stringify({ date: getTodayKey(), version }),
+  );
+}
+
+/** هل ضُغط «لا تذكرني اليوم» لهذا الإصدار اليوم؟ */
+export function isDismissedToday(version: string): boolean {
+  try {
+    const raw = readStored(DISMISSED_KEY);
+    if (!raw) return false;
+    const stored = JSON.parse(raw) as { date?: unknown; version?: unknown };
+    return stored.date === getTodayKey() && stored.version === version;
+  } catch {
+    return false;
+  }
+}
