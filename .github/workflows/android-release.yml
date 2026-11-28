@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.4.8 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.4.9 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.4.8
+        default: v1.4.9
   push:
     branches: [main]
     paths:
