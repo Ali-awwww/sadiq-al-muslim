@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.8
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.9
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -168,18 +168,18 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sadiq-al-muslim-v1.4.8-apk
+          name: sadiq-al-muslim-v1.4.9-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.4.8
+      - name: Create GitHub release v1.4.9
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
-          name: "صديق المسلم v1.4.8"
+          name: "صديق المسلم ${{ inputs.tag }}"
           body: |
-            الإصدار 1.4.8 من تطبيق «صديق المسلم» (versionCode 13) — في الوضع النصي: الضغط على الآية يفتح تفسير ابن كثير في لوحة سفلية، وعلامة رقم الآية أصبحت ميدالية مزخرفة تحتوي الرقم بداخلها كما في المصحف، وإزالة الفاصل الزائد بعد رقم الآية ليتدفق النص متصلاً. الحفاظ الكامل على كل مميزات v1.4.7.
+            الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 14) — فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث. الحفاظ الكامل على كل مميزات v1.4.8.
 
             - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، حفظ، وتتبع الختمة.
             - تمييز أصفر شفاف للآية الحالية مباشرة على صفحة المصحف يواكب الصوت وانتقال الصفحات.
