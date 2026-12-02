@@ -90,3 +90,41 @@ export function resolveSurahOpenPage(
   if (saved && saved.page !== startPage) return saved.page;
   return startPage;
 }
+
+/**
+ * نسخة جديدة من الخريطة بعد مسح موضع استئناف سورة (170): تُستدعى
+ * عند بلوغ آخر صفحة في السورة، فتُعاد فتحتها إلى صفحتها الأولى
+ * بدل القفز إلى آخر صفحة. لا يعدّل الأصل، ويعيد الخريطة نفسها
+ * إن لم يكن للسورة موضع محفوظ.
+ */
+export function withResumeCleared(
+  map: ResumeBySurahMap,
+  surahNumber: number
+): ResumeBySurahMap {
+  const safeSurah = Math.floor(surahNumber);
+  if (safeSurah < 1 || safeSurah > 114) return map;
+  if (!(String(safeSurah) in map)) return map;
+  const next = { ...map };
+  delete next[String(safeSurah)];
+  return next;
+}
+
+/**
+ * تحديث موضع الاستئناف مع تصفير الإتمام (170): إن كانت الصفحة
+ * الحالية هي آخر صفحة في السورة (أو بعدها) يُمسح الموضع، وإلا
+ * يُحدَّث كالمعتاد. `lastPageOfSurah` تُحسب من الفهرس (صفحة بداية
+ * السورة التالية − 1، أو 604 لآخر سورة).
+ */
+export function withResumeUpdatedOrCleared(
+  map: ResumeBySurahMap,
+  surahNumber: number,
+  page: number,
+  ayahNumber: number,
+  lastPageOfSurah: number,
+  nowMs: number = Date.now()
+): ResumeBySurahMap {
+  if (page >= lastPageOfSurah) {
+    return withResumeCleared(map, surahNumber);
+  }
+  return withResumeUpdated(map, surahNumber, page, ayahNumber, nowMs);
+}
