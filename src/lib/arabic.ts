@@ -27,12 +27,14 @@ export function toLatinDigits(input: string): string {
 /**
  * يحلّل رقم صفحة مُدخلاً (لاتيني أو عربي) إلى عدد صحيح، أو null
  * عند أي إدخال غير رقمي. لا يقيد النطاق — المتصل يتحقق من 1..604.
+ * صارم (N1): يقبل أرقاماً صحيحة فقط — '1e2' (كان 100) و'1.5'
+ * (كان يُقتطع إلى 1) مرفوضان، لأن Number() يقبلهما بصمت.
  */
 export function parsePageNumber(input: string): number | null {
   const cleaned = toLatinDigits(input).trim();
-  if (cleaned === '') return null;
+  if (!/^\d+$/.test(cleaned)) return null;
   const n = Number(cleaned);
-  return Number.isFinite(n) ? Math.floor(n) : null;
+  return Number.isFinite(n) ? n : null;
 }
 
 export function padSurahNumber(surahNumber: number): string {
