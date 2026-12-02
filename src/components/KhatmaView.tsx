@@ -10,8 +10,17 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { fetchAyahByNumber } from '../lib/api';
 import {
+  isStaleAyahOfDay,
+  loadLastAyahOfDay,
+  saveLastAyahOfDay,
+} from '../lib/ayahOfDay';
+import { applyLogPages } from '../lib/khatmaLog';
+import {
+  cancelEveningNudge,
   isNativePlatform,
+  scheduleEveningNudge,
   sendTestWirdNotification,
+  syncSecondReminder,
   syncWirdReminder,
 } from '../lib/nativeReminders';
 import {
@@ -41,6 +50,8 @@ export function KhatmaView({
   const [ayahOfDay, setAyahOfDay] = useState<Ayah | null>(null);
   const [ayahLoading, setAyahLoading] = useState(true);
   const [ayahError, setAyahError] = useState<string | null>(null);
+  // 169: آية محفوظة تُعرض عند فشل الجلب (دون اتصال) مع وسمها.
+  const [ayahStale, setAyahStale] = useState(false);
   const [sharing, setSharing] = useState(false);
 
   const [notifStatus, setNotifStatus] = useState<string>(() => {
@@ -51,6 +62,8 @@ export function KhatmaView({
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   // تأكيد إعادة ضبط سجل الختمة: المسح بلا رجعة فلا يحدث بنقرة واحدة.
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  // تذكيرات إضافية (181): قسم قابل للطي — شاشات نظيفة مرتبة.
+  const [extraRemindersOpen, setExtraRemindersOpen] = useState(false);
 
   const today = getTodayDateString();
   const pagesReadToday = khatma.todayDate === today ? khatma.pagesReadToday : 0;
@@ -68,14 +81,24 @@ export function KhatmaView({
   const loadAyahOfDay = useCallback(async () => {
     setAyahLoading(true);
     setAyahError(null);
+    setAyahStale(false);
     try {
       const globalNum = getDeterministicAyahOfDayNumber(today);
       const res = await fetchAyahByNumber(globalNum);
       setAyahOfDay(res.data);
+      saveLastAyahOfDay(res.data, today);
     } catch (err) {
-      setAyahError(
-        err instanceof Error ? err.message : 'تعذر تحميل آية اليوم من الخادم'
-      );
+      // 169: دون اتصال — آخر آية يوم محفوظة بدل صفحة خطأ فارغة.
+      const cached = loadLastAyahOfDay();
+      if (cached) {
+        setAyahOfDay(cached.ayah);
+        setAyahStale(isStaleAyahOfDay(cached, today));
+        setAyahError(null);
+      } else {
+        setAyahError(
+          err instanceof Error ? err.message : 'تعذر تحميل آية اليوم من الخادم'
+        );
+      }
     } finally {
       setAyahLoading(false);
     }
@@ -85,38 +108,10 @@ export function KhatmaView({
     void loadAyahOfDay();
   }, [loadAyahOfDay]);
 
+  // 162: تسجيل من مصدر واحد — +1 أول صفحة غير مقروءة من آخر
+  // قراءة فقط (لا ملء من الصفحة 1)، و−1 تحذف آخر صفحة سُجّلت.
   const handleLogPages = (delta: number) => {
-    onUpdateKhatma((prev) => {
-      const prevTodayCount = prev.todayDate === today ? prev.pagesReadToday : 0;
-      const nextTodayCount = Math.max(0, prevTodayCount + delta);
-
-      const nextSet = new Set(prev.completedPages);
-      if (delta > 0) {
-        let added = 0;
-        let p = lastRead?.page ?? 1;
-        while (added < delta && p <= 604) {
-          if (!nextSet.has(p)) {
-            nextSet.add(p);
-            added++;
-          }
-          p++;
-        }
-        // Fallback fill if pages near end were already marked
-        for (let i = 1; i <= 604 && added < delta; i++) {
-          if (!nextSet.has(i)) {
-            nextSet.add(i);
-            added++;
-          }
-        }
-      }
-
-      return {
-        ...prev,
-        todayDate: today,
-        pagesReadToday: nextTodayCount,
-        completedPages: Array.from(nextSet).sort((a, b) => a - b),
-      };
-    });
+    onUpdateKhatma((prev) => applyLogPages(prev, delta, today, lastRead?.page ?? 1));
   };
 
   const handleToggleReminder = async () => {
@@ -165,6 +160,59 @@ export function KhatmaView({
     } catch {
       setReminderNotice('تعذر طلب إذن الإشعارات من المتصفح.');
     }
+  };
+
+  // 181: وقت تذكير ثانٍ — نفس نمط التذكير اليومي (معرّف إشعار 3).
+  const handleToggleSecondReminder = async () => {
+    setReminderNotice(null);
+    if (khatma.reminderEnabled2) {
+      onUpdateKhatma((prev) => ({ ...prev, reminderEnabled2: false }));
+      await syncSecondReminder(false, khatma.reminderTime2 ?? '20:00');
+      setReminderNotice('تم إيقاف وقت التذكير الثاني.');
+      return;
+    }
+    if (isNativePlatform()) {
+      const ok = await syncSecondReminder(true, khatma.reminderTime2 ?? '20:00');
+      if (ok) {
+        onUpdateKhatma((prev) => ({ ...prev, reminderEnabled2: true }));
+        setReminderNotice('تم تفعيل وقت التذكير الثاني بنجاح!');
+      } else {
+        setReminderNotice('تعذّر تفعيل التذكير الثاني — تأكد من السماح بإذن الإشعارات.');
+      }
+      return;
+    }
+    // نسخة الويب: فاحص App.tsx يطلق التذكير الثاني عند وقته.
+    onUpdateKhatma((prev) => ({ ...prev, reminderEnabled2: true }));
+    setReminderNotice('تم تفعيل وقت التذكير الثاني بنجاح!');
+  };
+
+  // 181: تذكير الفوات المسائي — يُجدوَل لهذا اليوم فقط إن لم تُقرأ
+  // أي صفحة بعد، ويُلغى فور إتمام أول صفحة (الإلغاء في App أيضاً).
+  const handleToggleEveningNudge = async () => {
+    setReminderNotice(null);
+    if (khatma.eveningNudgeEnabled) {
+      onUpdateKhatma((prev) => ({ ...prev, eveningNudgeEnabled: false }));
+      await cancelEveningNudge();
+      setReminderNotice('تم إيقاف تذكير «لم تقرأ وردك بعد».');
+      return;
+    }
+    const time = khatma.eveningNudgeTime ?? '21:00';
+    if (isNativePlatform()) {
+      const ok = await scheduleEveningNudge(time, pagesReadToday);
+      if (ok) {
+        onUpdateKhatma((prev) => ({ ...prev, eveningNudgeEnabled: true }));
+        setReminderNotice(
+          pagesReadToday > 0
+            ? 'قرأت وردك اليوم — لن يصلك تذكير الفوات الليلة.'
+            : 'تم تفعيل التذكير المسائي — سيصلك الليلة إن لم تقرأ وردك.'
+        );
+      } else {
+        setReminderNotice('تعذّر تفعيل التذكير المسائي — تأكد من السماح بإذن الإشعارات.');
+      }
+      return;
+    }
+    onUpdateKhatma((prev) => ({ ...prev, eveningNudgeEnabled: true }));
+    setReminderNotice('تم تفعيل التذكير المسائي.');
   };
 
   const handleSendTestNotification = async () => {
@@ -228,11 +276,18 @@ export function KhatmaView({
       <section className="mushaf-page-surface rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6">
         <div className="mb-3 flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
           <span className="font-bold text-black dark:text-white">آية اليوم</span>
-          {ayahOfDay && (
-            <span>
-              {ayahOfDay.surah?.name} · الآية {toArabicDigits(ayahOfDay.numberInSurah)}
-            </span>
-          )}
+          <span className="flex items-center gap-2">
+            {ayahStale && (
+              <span className="rounded-full border border-amber-600/50 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-400">
+                آية الأمس (دون اتصال)
+              </span>
+            )}
+            {ayahOfDay && (
+              <span>
+                {ayahOfDay.surah?.name} · الآية {toArabicDigits(ayahOfDay.numberInSurah)}
+              </span>
+            )}
+          </span>
         </div>
 
         {ayahLoading ? (
@@ -333,7 +388,7 @@ export function KhatmaView({
                   onClick={() => handleLogPages(-1)}
                   disabled={pagesReadToday <= 0}
                   aria-label="إنقاص صفحة"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 text-black disabled:opacity-35 dark:border-neutral-800 dark:text-white"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-neutral-200 text-black disabled:opacity-35 dark:border-neutral-800 dark:text-white"
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
@@ -341,7 +396,7 @@ export function KhatmaView({
                   type="button"
                   onClick={() => handleLogPages(1)}
                   aria-label="إضافة صفحة مقروءة"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-black text-white dark:bg-white dark:text-black"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg bg-black text-white dark:bg-white dark:text-black"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
@@ -364,7 +419,7 @@ export function KhatmaView({
                   onClick={() =>
                     onUpdateKhatma((prev) => ({ ...prev, dailyGoalPages: preset }))
                   }
-                  className={`min-h-[36px] rounded-lg px-3 text-xs font-bold tabular-nums transition-colors ${
+                  className={`min-h-[44px] rounded-lg px-3 text-xs font-bold tabular-nums transition-colors ${
                     khatma.dailyGoalPages === preset
                       ? 'bg-black text-white dark:bg-white dark:text-black'
                       : 'border border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300'
@@ -527,6 +582,103 @@ export function KhatmaView({
         {reminderNotice && (
           <p className="text-xs text-neutral-600 dark:text-neutral-400">{reminderNotice}</p>
         )}
+
+        {/* تذكيرات إضافية (181) — قسم قابل للطي */}
+        <div className="border-t border-neutral-200 dark:border-neutral-800 pt-4">
+          <button
+            type="button"
+            onClick={() => setExtraRemindersOpen((v) => !v)}
+            aria-expanded={extraRemindersOpen}
+            className="flex min-h-[44px] w-full items-center justify-between text-sm font-semibold text-black dark:text-white"
+          >
+            <span>تذكيرات إضافية</span>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">
+              {extraRemindersOpen ? 'إخفاء' : 'عرض'}
+            </span>
+          </button>
+          {extraRemindersOpen && (
+            <div className="mt-3 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-black dark:text-white">
+                    وقت تذكير ثانٍ
+                  </div>
+                  <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                    تذكير يومي آخر — مثلاً بعد الفجر وبعد العشاء
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="time"
+                    aria-label="وقت التذكير الثاني"
+                    value={khatma.reminderTime2 ?? '20:00'}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      onUpdateKhatma((prev) => ({ ...prev, reminderTime2: next }));
+                      if (khatma.reminderEnabled2) void syncSecondReminder(true, next);
+                    }}
+                    className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleSecondReminder()}
+                    className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
+                      khatma.reminderEnabled2
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'border border-neutral-300 text-black dark:border-neutral-700 dark:text-white'
+                    }`}
+                  >
+                    {khatma.reminderEnabled2 ? 'إيقاف التذكير الثاني' : 'تفعيل التذكير الثاني'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-black dark:text-white">
+                    تذكير «لم تقرأ وردك بعد» مساءً
+                  </div>
+                  <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                    يصلك في هذا الوقت فقط إن لم تقرأ أي صفحة اليوم
+                    {khatma.eveningNudgeEnabled && pagesReadToday > 0
+                      ? ' — قرأت وردك اليوم فلا تذكير الليلة'
+                      : ''}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="time"
+                    aria-label="وقت تذكير الفوات المسائي"
+                    value={khatma.eveningNudgeTime ?? '21:00'}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      onUpdateKhatma((prev) => ({ ...prev, eveningNudgeTime: next }));
+                      if (khatma.eveningNudgeEnabled) {
+                        void scheduleEveningNudge(next, pagesReadToday);
+                      }
+                    }}
+                    className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleEveningNudge()}
+                    className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
+                      khatma.eveningNudgeEnabled
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'border border-neutral-300 text-black dark:border-neutral-700 dark:text-white'
+                    }`}
+                  >
+                    {khatma.eveningNudgeEnabled ? 'إيقاف التذكير المسائي' : 'تفعيل التذكير المسائي'}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                ملاحظة: التذكير المسائي يُجدوَل عند فتح التطبيق؛ إن لم يُفتح
+                التطبيق إطلاقاً في ذلك اليوم فلن يصلك التذكير.
+              </p>
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );
