@@ -27,6 +27,14 @@ import {
   getLocationForGlobalAyah,
 } from '../lib/audioSync';
 import { fetchAndCacheMushafSvg, preloadMushafSvg } from '../lib/cache';
+import {
+  RESUME_BY_SURAH_KEY,
+  getResumeForSurah,
+  parseResumeBySurah,
+  resolveSurahOpenPage,
+  withResumeUpdated,
+  type SurahResumePosition,
+} from '../lib/resumeReading';
 import type {
   BookmarkItem,
   LastReadPosition,
@@ -170,6 +178,30 @@ export function MushafReader({
   // Auto-hide controls: hidden by default, toggled on page tap, auto-hides after ~3s of inactivity
   const [controlsVisible, setControlsVisible] = useState(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // استئناف القراءة لكل سورة: خريطة آخر موضع في كل سورة (مفتاح مستقل
+  // عن آخر قراءة العام وعن الختمة)، وهدف الاستئناف الملتقط عند دخول
+  // السورة الحالية (قبل أن يحدّثه التنقل داخلها).
+  const resumeMapRef = useRef<Record<string, SurahResumePosition> | null>(null);
+  const [resumeTarget, setResumeTarget] = useState<
+    (SurahResumePosition & { surahNumber: number; surahName: string }) | null
+  >(null);
+  // الصفحة التي دخل بها المستخدم السورة الحالية — الشارة تظهر فقط
+  // ما دام عليها، وتختفي بمجرد تقليب صفحة داخل السورة.
+  const entryPageRef = useRef<number | null>(null);
+
+  const getResumeMap = useCallback(() => {
+    if (resumeMapRef.current === null) {
+      try {
+        resumeMapRef.current = parseResumeBySurah(
+          localStorage.getItem(RESUME_BY_SURAH_KEY)
+        );
+      } catch {
+        resumeMapRef.current = {};
+      }
+    }
+    return resumeMapRef.current;
+  }, []);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current) {
@@ -463,6 +495,23 @@ export function MushafReader({
     };
   }, []);
 
+  // التقاط هدف الاستئناف عند دخول سورة: موضعها المحفوظ من زيارة سابقة.
+  // يُعلن قبل أثر الحفظ أدناه حتى لا يلتقط الأثرُ الموضعَ الجديد.
+  useEffect(() => {
+    entryPageRef.current = currentPage;
+    const saved = getResumeForSurah(getResumeMap(), primarySurah.surahNumber);
+    if (saved && saved.page !== currentPage) {
+      setResumeTarget({
+        ...saved,
+        surahNumber: primarySurah.surahNumber,
+        surahName: primarySurah.surahName,
+      });
+    } else {
+      setResumeTarget(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primarySurah.surahNumber, primarySurah.surahName]);
+
   // Persist last read position by page
   useEffect(() => {
     onUpdateLastRead({
@@ -472,12 +521,26 @@ export function MushafReader({
       ayahNumber: pageStartRef?.ayah ?? 1,
       updatedAt: Date.now(),
     });
+    // موضع الاستئناف الخاص بهذه السورة (مفتاح مستقل عن الختمة).
+    const next = withResumeUpdated(
+      getResumeMap(),
+      primarySurah.surahNumber,
+      currentPage,
+      pageStartRef?.ayah ?? 1
+    );
+    resumeMapRef.current = next;
+    try {
+      localStorage.setItem(RESUME_BY_SURAH_KEY, JSON.stringify(next));
+    } catch {
+      // التخزين غير متاح: يبقى الاستئناف للجلسة الحالية فقط.
+    }
   }, [
     currentPage,
     primarySurah.surahNumber,
     primarySurah.surahName,
     pageStartRef?.ayah,
     onUpdateLastRead,
+    getResumeMap,
   ]);
 
   const currentPageAnchor = useMemo(
@@ -1040,6 +1103,46 @@ export function MushafReader({
       </main>
       )}
 
+      {/* Resume chip: shown while still on the entry page of a surah
+          that was read before, to jump back to where reading stopped */}
+      {resumeTarget !== null &&
+        resumeTarget.page !== currentPage &&
+        entryPageRef.current === currentPage && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            className={`fixed left-3 right-3 z-30 flex justify-center pointer-events-none ${
+              isAudioOnDifferentPage
+                ? 'bottom-[212px]'
+                : activeTrack
+                  ? 'bottom-36'
+                  : 'bottom-[76px]'
+            }`}
+          >
+            <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-neutral-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md dark:border-neutral-800 dark:bg-black/95">
+              <button
+                type="button"
+                onClick={() => onChangePage(resumeTarget.page)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-black px-3.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-black transition-transform active:scale-95"
+              >
+                <BookOpenText className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  متابعة من حيث توقفت — {resumeTarget.surahName} ص{' '}
+                  {toArabicDigits(resumeTarget.page)}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setResumeTarget(null)}
+                aria-label="إخفاء اقتراح المتابعة"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Audio Sync Action Bar (when audio is playing on another page) or Live Ayah Indicator */}
       {isAudioOnDifferentPage && audioPage !== null && (
         <div
@@ -1051,7 +1154,7 @@ export function MushafReader({
             <button
               type="button"
               onClick={() => void startPlaybackFromCurrentPage()}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-black px-3.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-black transition-transform active:scale-95"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-black px-3.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-black transition-transform active:scale-95"
             >
               <Play className="h-3.5 w-3.5 shrink-0" />
               <span>تشغيل من هذه الصفحة</span>
@@ -1062,7 +1165,7 @@ export function MushafReader({
                 setIsSyncedToAudio(true);
                 onChangePage(audioPage);
               }}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900"
             >
               <span>متابعة التلاوة (ص {toArabicDigits(audioPage)})</span>
             </button>
@@ -1314,13 +1417,21 @@ export function MushafReader({
                       surah.number,
                       1
                     );
+                    // استئناف القراءة: إعادة فتح سورة قُرئت من قبل تعود
+                    // إلى آخر صفحة فيها بدل بدايتها.
+                    const savedResume = getResumeForSurah(getResumeMap(), surah.number);
+                    const openPage = resolveSurahOpenPage(
+                      getResumeMap(),
+                      surah.number,
+                      startPage
+                    );
                     return (
                       <button
                         key={surah.number}
                         type="button"
                         onClick={() => {
                           setActiveModal(null);
-                          onChangePage(startPage);
+                          onChangePage(openPage);
                         }}
                         className="flex w-full min-h-[56px] items-center justify-between gap-3 py-2.5 px-2 text-right hover:bg-neutral-50 dark:hover:bg-neutral-950 rounded-xl"
                       >
@@ -1338,8 +1449,13 @@ export function MushafReader({
                             </div>
                           </div>
                         </div>
-                        <span className="text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400">
-                          ص {toArabicDigits(startPage)}
+                        <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400">
+                          <span>ص {toArabicDigits(startPage)}</span>
+                          {savedResume && savedResume.page !== startPage && (
+                            <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-bold text-white dark:bg-white dark:text-black">
+                              متابعة ص {toArabicDigits(savedResume.page)}
+                            </span>
+                          )}
                         </span>
                       </button>
                     );

@@ -1,6 +1,16 @@
-import { Loader2, Pause, Play, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react';
+import { Gauge, Loader2, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, Timer, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
+import {
+  PLAYBACK_SPEEDS,
+  REPEAT_COUNT_OPTIONS,
+  REPEAT_GAP_OPTIONS_SECONDS,
+  SLEEP_TIMER_OPTIONS_MINUTES,
+  formatSleepRemaining,
+} from '../lib/audioPlayback';
 import { formatAudioTime, toArabicDigits } from '../lib/arabic';
+
+type PanelKind = 'speed' | 'sleep' | 'repeat' | null;
 
 export function MiniPlayer() {
   const {
@@ -20,15 +30,61 @@ export function MiniPlayer() {
     playPrev,
     stop,
     retryCurrent,
+    playbackSpeed,
+    setPlaybackSpeed,
+    sleepTimerEndsAt,
+    sleepTimerRemainingMs,
+    setSleepTimer,
+    repeatSettings,
+    repeatPlaysDone,
+    setRepeat,
+    clearRepeat,
+    currentSurahAyahCount,
   } = useAudio();
+
+  const [openPanel, setOpenPanel] = useState<PanelKind>(null);
+
+  // حقول لوحة التكرار: تُهيأ من الآية الحالية عند فتح اللوحة،
+  // أو من التكرار النشط إن وُجد.
+  const [repeatFrom, setRepeatFrom] = useState(1);
+  const [repeatTo, setRepeatTo] = useState(1);
+  const [repeatCount, setRepeatCount] = useState(3);
+  const [repeatGap, setRepeatGap] = useState(0);
+
+  useEffect(() => {
+    if (openPanel !== 'repeat') return;
+    if (repeatSettings) {
+      setRepeatFrom(repeatSettings.fromAyah);
+      setRepeatTo(repeatSettings.toAyah);
+      setRepeatCount(repeatSettings.count);
+      setRepeatGap(repeatSettings.gapSeconds);
+    } else {
+      const current = activeAyahInSurah ?? 1;
+      setRepeatFrom(current);
+      setRepeatTo(current);
+      setRepeatCount(3);
+      setRepeatGap(0);
+    }
+  }, [openPanel, repeatSettings, activeAyahInSurah]);
 
   if (!activeTrack) return null;
 
   const hasQueue = queue.length > 1;
+  const isSurahTrack = activeTrack.kind === 'surah';
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const displayedAyahNumber =
     activeTrack.ayahNumberInSurah ??
     (activeTrack.surahNumber === activeSurahNumber ? activeAyahInSurah : null);
+  const sleepActive = sleepTimerEndsAt !== null;
+  const togglePanel = (panel: Exclude<PanelKind, null>) =>
+    setOpenPanel((prev) => (prev === panel ? null : panel));
+
+  const chip = (active: boolean) =>
+    `min-h-[36px] rounded-full border px-3 text-xs font-bold transition-colors ${
+      active
+        ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+        : 'border-neutral-200 text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900'
+    }`;
 
   return (
     <div
@@ -83,6 +139,16 @@ export function MiniPlayer() {
                 ? ' · عينة بديلة — لا تتوفر عينة للقارئ المختار'
                 : ''}
               {hasQueue && !error ? ` · ${toArabicDigits(queueIndex + 1)} / ${toArabicDigits(queue.length)}` : ''}
+              {!error && repeatSettings
+                ? ` · تكرار الآية ${toArabicDigits(repeatSettings.fromAyah)}${
+                    repeatSettings.toAyah !== repeatSettings.fromAyah
+                      ? `–${toArabicDigits(repeatSettings.toAyah)}`
+                      : ''
+                  } (${toArabicDigits(repeatPlaysDone + 1)}/${toArabicDigits(repeatSettings.count)})`
+                : ''}
+              {!error && sleepActive
+                ? ` · ${formatSleepRemaining(sleepTimerRemainingMs)}`
+                : ''}
             </p>
           </div>
 
@@ -140,6 +206,51 @@ export function MiniPlayer() {
 
             <button
               type="button"
+              onClick={() => togglePanel('speed')}
+              aria-label="سرعة التشغيل"
+              aria-expanded={openPanel === 'speed'}
+              className={`flex h-10 min-w-10 items-center justify-center gap-0.5 rounded-full px-2 text-xs font-bold ${
+                openPanel === 'speed' || playbackSpeed !== 1
+                  ? 'bg-black text-white dark:bg-white dark:text-black'
+                  : 'text-black hover:bg-neutral-100 dark:text-white dark:hover:bg-neutral-900'
+              }`}
+            >
+              <Gauge className="h-4 w-4" />
+              <span>{toArabicDigits(String(playbackSpeed))}×</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => togglePanel('sleep')}
+              aria-label="مؤقت النوم"
+              aria-expanded={openPanel === 'sleep'}
+              className={`flex h-10 w-10 items-center justify-center rounded-full ${
+                openPanel === 'sleep' || sleepActive
+                  ? 'bg-black text-white dark:bg-white dark:text-black'
+                  : 'text-black hover:bg-neutral-100 dark:text-white dark:hover:bg-neutral-900'
+              }`}
+            >
+              <Timer className="h-4 w-4" />
+            </button>
+
+            {isSurahTrack && (
+              <button
+                type="button"
+                onClick={() => togglePanel('repeat')}
+                aria-label="تكرار الآيات"
+                aria-expanded={openPanel === 'repeat'}
+                className={`flex h-10 w-10 items-center justify-center rounded-full ${
+                  openPanel === 'repeat' || repeatSettings
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'text-black hover:bg-neutral-100 dark:text-white dark:hover:bg-neutral-900'
+                }`}
+              >
+                <Repeat className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
               onClick={stop}
               aria-label="إغلاق المشغل"
               className="flex h-10 w-10 items-center justify-center rounded-full text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
@@ -148,6 +259,184 @@ export function MiniPlayer() {
             </button>
           </div>
         </div>
+
+        {/* Playback settings panel */}
+        {openPanel === 'speed' && (
+          <div className="mt-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-950">
+            <p className="mb-2 text-xs font-bold text-black dark:text-white">سرعة التشغيل</p>
+            <div className="flex flex-wrap gap-1.5">
+              {PLAYBACK_SPEEDS.map((speed) => (
+                <button
+                  key={speed}
+                  type="button"
+                  onClick={() => setPlaybackSpeed(speed)}
+                  aria-pressed={playbackSpeed === speed}
+                  className={chip(playbackSpeed === speed)}
+                >
+                  {toArabicDigits(String(speed))}×
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+              تُحفظ السرعة وتُطبق على كل تلاوة جديدة.
+            </p>
+          </div>
+        )}
+
+        {openPanel === 'sleep' && (
+          <div className="mt-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-950">
+            <p className="mb-2 text-xs font-bold text-black dark:text-white">مؤقت النوم — إيقاف التلاوة بعد</p>
+            <div className="flex flex-wrap gap-1.5">
+              {SLEEP_TIMER_OPTIONS_MINUTES.map((minutes) => (
+                <button
+                  key={minutes}
+                  type="button"
+                  onClick={() => {
+                    setSleepTimer(minutes);
+                    setOpenPanel(null);
+                  }}
+                  aria-pressed={
+                    sleepActive &&
+                    Math.round(sleepTimerRemainingMs / 60000) === minutes
+                  }
+                  className={chip(
+                    sleepActive &&
+                      Math.round(sleepTimerRemainingMs / 60000) === minutes
+                  )}
+                >
+                  {toArabicDigits(minutes)} دقيقة
+                </button>
+              ))}
+              {sleepActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSleepTimer(null);
+                    setOpenPanel(null);
+                  }}
+                  className={chip(false)}
+                >
+                  إلغاء المؤقت
+                </button>
+              )}
+            </div>
+            {sleepActive && (
+              <p className="mt-2 text-[11px] font-semibold text-black dark:text-white">
+                المؤقت يعمل — {formatSleepRemaining(sleepTimerRemainingMs)}.
+              </p>
+            )}
+          </div>
+        )}
+
+        {openPanel === 'repeat' && isSurahTrack && (
+          <div className="mt-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-950">
+            <p className="mb-2 text-xs font-bold text-black dark:text-white">
+              تكرار الاستماع — آية أو نطاق آيات
+            </p>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+                من الآية
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={currentSurahAyahCount || undefined}
+                  value={repeatFrom}
+                  onChange={(e) => setRepeatFrom(Number(e.target.value))}
+                  aria-label="تكرار من الآية"
+                  className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
+                />
+              </label>
+              <label className="flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+                إلى الآية
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={currentSurahAyahCount || undefined}
+                  value={repeatTo}
+                  onChange={(e) => setRepeatTo(Number(e.target.value))}
+                  aria-label="تكرار إلى الآية"
+                  className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
+                />
+              </label>
+              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                {currentSurahAyahCount > 0
+                  ? `من ${toArabicDigits(currentSurahAyahCount)} آية`
+                  : ''}
+              </span>
+            </div>
+            <p className="mb-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">عدد المرات</p>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {REPEAT_COUNT_OPTIONS.map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  onClick={() => setRepeatCount(count)}
+                  aria-pressed={repeatCount === count}
+                  className={chip(repeatCount === count)}
+                >
+                  {toArabicDigits(count)} مرات
+                </button>
+              ))}
+            </div>
+            <p className="mb-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">فاصل الصمت بين التكرارات</p>
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {REPEAT_GAP_OPTIONS_SECONDS.map((gap) => (
+                <button
+                  key={gap}
+                  type="button"
+                  onClick={() => setRepeatGap(gap)}
+                  aria-pressed={repeatGap === gap}
+                  className={chip(repeatGap === gap)}
+                >
+                  {gap === 0 ? 'بدون فاصل' : `${toArabicDigits(gap)} ثوانٍ`}
+                </button>
+              ))}
+            </div>
+            {repeatSettings ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="flex-1 text-[11px] font-semibold text-black dark:text-white">
+                  يكرر الآن: الآية {toArabicDigits(repeatSettings.fromAyah)}
+                  {repeatSettings.toAyah !== repeatSettings.fromAyah
+                    ? `–${toArabicDigits(repeatSettings.toAyah)}`
+                    : ''}{' '}
+                  — المرة {toArabicDigits(repeatPlaysDone + 1)} من {toArabicDigits(repeatSettings.count)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearRepeat();
+                    setOpenPanel(null);
+                  }}
+                  className="min-h-[36px] rounded-full bg-black px-3 text-xs font-bold text-white dark:bg-white dark:text-black"
+                >
+                  إيقاف التكرار
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setRepeat({
+                    surahNumber: activeTrack.surahNumber,
+                    fromAyah: repeatFrom,
+                    toAyah: repeatTo,
+                    count: repeatCount,
+                    gapSeconds: repeatGap,
+                  });
+                  setOpenPanel(null);
+                }}
+                className="min-h-[40px] w-full rounded-xl bg-black text-xs font-bold text-white dark:bg-white dark:text-black"
+              >
+                بدء التكرار
+              </button>
+            )}
+            <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+              بعد اكتمال العدد يستمر التشغيل طبيعياً إلى الآية التالية.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
