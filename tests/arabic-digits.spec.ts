@@ -33,3 +33,28 @@ describe('172 - Arabic/Mashriq digits to Latin (page-jump input)', () => {
     expect(parsePageNumber('١٢a')).toBeNull();
   });
 });
+
+describe('N1 - strict page-number parsing (no silent Number() coercion)', () => {
+  it("rejects '1e2' (Number() would silently give 100)", () => {
+    expect(parsePageNumber('1e2')).toBeNull();
+    expect(parsePageNumber('1E2')).toBeNull();
+  });
+
+  it("rejects decimals instead of truncating them ('1.5' was 1)", () => {
+    expect(parsePageNumber('1.5')).toBeNull();
+    expect(parsePageNumber('12.9')).toBeNull();
+  });
+
+  it("rejects signs, spaces inside, and hex ('+12', '1 2', '0x10')", () => {
+    expect(parsePageNumber('+12')).toBeNull();
+    expect(parsePageNumber('-12')).toBeNull();
+    expect(parsePageNumber('1 2')).toBeNull();
+    expect(parsePageNumber('0x10')).toBeNull();
+  });
+
+  it('still accepts plain integers with surrounding whitespace', () => {
+    expect(parsePageNumber('  12 ')).toBe(12);
+    expect(parsePageNumber('007')).toBe(7);
+    expect(parsePageNumber('٦٠٤')).toBe(604);
+  });
+});
