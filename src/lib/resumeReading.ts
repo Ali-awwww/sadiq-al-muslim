@@ -1,0 +1,92 @@
+/**
+ * استئناف القراءة لكل سورة على حدة (البند 139).
+ *
+ * يخزن آخر موضع قُرئ في كل سورة (صفحة + آية) تحت مفتاح مستقل
+ * `sadiq_resume_by_surah_v1` — لا يمس مفتاح آخر قراءة العام
+ * (sadiq_last_read_v1) ولا تخزين الختمة (sadiq_khatma_v1).
+ * عند إعادة فتح سورة من الفهرس يُستعاد موضعها المحفوظ، وتظهر
+ * شارة «متابعة من حيث توقفت» للقفز إليه.
+ *
+ * دوال خالصة (pure) بلا اعتماد على React حتى تُختبر بوحدة vitest.
+ */
+
+export interface SurahResumePosition {
+  page: number;
+  ayahNumber: number;
+  updatedAt: number;
+}
+
+export type ResumeBySurahMap = Record<string, SurahResumePosition>;
+
+export const RESUME_BY_SURAH_KEY = 'sadiq_resume_by_surah_v1';
+
+/** يقرأ الخريطة من قيمة مخزنة (JSON) ويعيد خريطة نظيفة صالحة. */
+export function parseResumeBySurah(raw: string | null | undefined): ResumeBySurahMap {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: ResumeBySurahMap = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const surah = Number(key);
+      if (!Number.isInteger(surah) || surah < 1 || surah > 114) continue;
+      if (!value || typeof value !== 'object') continue;
+      const rec = value as Record<string, unknown>;
+      const page = Number(rec.page);
+      const ayahNumber = Number(rec.ayahNumber);
+      if (!Number.isInteger(page) || page < 1 || page > 604) continue;
+      if (!Number.isInteger(ayahNumber) || ayahNumber < 1) continue;
+      out[String(surah)] = {
+        page,
+        ayahNumber,
+        updatedAt:
+          typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt)
+            ? rec.updatedAt
+            : 0,
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** موضع الاستئناف المحفوظ لسورة، أو null إن لم تُقرأ بعد. */
+export function getResumeForSurah(
+  map: ResumeBySurahMap,
+  surahNumber: number
+): SurahResumePosition | null {
+  return map[String(Math.floor(surahNumber))] ?? null;
+}
+
+/** نسخة جديدة من الخريطة بعد تحديث موضع سورة (لا يعدّل الأصل). */
+export function withResumeUpdated(
+  map: ResumeBySurahMap,
+  surahNumber: number,
+  page: number,
+  ayahNumber: number,
+  nowMs: number = Date.now()
+): ResumeBySurahMap {
+  const safeSurah = Math.floor(surahNumber);
+  const safePage = Math.floor(page);
+  if (safeSurah < 1 || safeSurah > 114 || safePage < 1 || safePage > 604) return map;
+  return {
+    ...map,
+    [String(safeSurah)]: {
+      page: safePage,
+      ayahNumber: Math.max(1, Math.floor(ayahNumber) || 1),
+      updatedAt: nowMs,
+    },
+  };
+}
+
+/** الصفحة التي يُفتح عليها فهرس السورة: المحفوظة إن وُجدت وإلا صفحة البداية. */
+export function resolveSurahOpenPage(
+  map: ResumeBySurahMap,
+  surahNumber: number,
+  startPage: number
+): number {
+  const saved = getResumeForSurah(map, surahNumber);
+  if (saved && saved.page !== startPage) return saved.page;
+  return startPage;
+}
