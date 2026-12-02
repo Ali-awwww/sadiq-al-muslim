@@ -18,6 +18,7 @@ import { useAudio } from '../context/AudioContext';
 import { fetchMushafPage, getAvailableSurahsForMoshaf, searchQuran } from '../lib/api';
 import {
   getRevelationLabel,
+  parsePageNumber,
   resolveJuzFromMeta,
   resolvePageFromMeta,
   toArabicDigits,
@@ -72,6 +73,8 @@ interface MushafReaderProps {
   onSelectReciter: (id: number) => void;
   pageZoom: number;
   onChangePageZoom: (zoom: number) => void;
+  /** حجم خط الإعدادات (px) — أساس حجم الخط في الوضع النصي. */
+  fontSize: number;
   isDark: boolean;
   onToggleDark: () => void;
   bookmarks: BookmarkItem[];
@@ -99,6 +102,7 @@ export function MushafReader({
   onSelectReciter,
   pageZoom,
   onChangePageZoom,
+  fontSize,
   isDark,
   onToggleDark,
   bookmarks,
@@ -136,6 +140,7 @@ export function MushafReader({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
   const [searchCount, setSearchCount] = useState(0);
+  const [searchVisibleCount, setSearchVisibleCount] = useState(60);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchedOnce, setSearchedOnce] = useState(false);
@@ -748,6 +753,7 @@ export function MushafReader({
     setSearching(true);
     setSearchError(null);
     setSearchedOnce(true);
+    setSearchVisibleCount(60);
     try {
       const res = await searchQuran(searchQuery);
       setSearchResults(res.matches);
@@ -773,11 +779,24 @@ export function MushafReader({
 
   const handlePageJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(pageJumpInput);
-    if (Number.isFinite(num) && num >= 1 && num <= 604) {
+    // الأرقام العربية (١٢٣) تُحوَّل إلى لاتينية أولاً — Number('١٢') = NaN.
+    const num = parsePageNumber(pageJumpInput);
+    if (num !== null && num >= 1 && num <= 604) {
       setActiveModal(null);
-      onChangePage(Math.floor(num));
+      onChangePage(num);
     }
+  };
+
+  // حفظ/إزالة الصفحة الحالية كعلامة مرجعية من قائمة الصفحة.
+  const handleToggleCurrentPageBookmark = () => {
+    onToggleBookmark({
+      id: `${currentPage}`,
+      type: 'page',
+      page: currentPage,
+      surahNumber: primarySurah.surahNumber,
+      surahName: primarySurah.surahName,
+      createdAt: Date.now(),
+    });
   };
 
   // Pointer pan + swipe / mouse drag handlers (Arabic RTL book: right = next page, left = prev page)
@@ -1005,6 +1024,7 @@ export function MushafReader({
           isAudioPlaying={isPlaying}
           hasActiveAudio={activeTrack !== null}
           textSizePercent={pageZoom}
+          baseFontSizePx={fontSize}
           onVisiblePageChange={handleTextVisiblePageChange}
           onToggleControls={() =>
             setControlsVisible((prev) => {
@@ -1256,9 +1276,8 @@ export function MushafReader({
                 </span>
                 <form onSubmit={handlePageJumpSubmit} className="flex items-center gap-2">
                   <input
-                    type="number"
-                    min={1}
-                    max={604}
+                    type="text"
+                    inputMode="numeric"
                     value={pageJumpInput}
                     onChange={(e) => setPageJumpInput(e.target.value)}
                     placeholder="رقم الصفحة (1-604)"
@@ -1335,6 +1354,86 @@ export function MushafReader({
                 </span>
                 <span className="text-xs text-neutral-600 dark:text-neutral-300">
                   {toArabicDigits(pageZoom)}%
+                </span>
+              </button>
+
+              {/* Tile 7: Search in the Quran */}
+              <button
+                type="button"
+                onClick={() => setActiveModal('search')}
+                className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center transition-all hover:bg-neutral-100 active:scale-98 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
+                aria-label="البحث في القرآن الكريم"
+              >
+                <Search className="h-6 w-6 text-black dark:text-white" />
+                <span className="text-sm font-bold text-black dark:text-white">
+                  بحث
+                </span>
+                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  ابحث عن كلمة أو جملة
+                </span>
+              </button>
+
+              {/* Tile 8: Bookmarks list */}
+              <button
+                type="button"
+                onClick={() => setActiveModal('bookmarks')}
+                className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center transition-all hover:bg-neutral-100 active:scale-98 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
+                aria-label="العلامات المرجعية"
+              >
+                <Bookmark className="h-6 w-6 text-black dark:text-white" />
+                <span className="text-sm font-bold text-black dark:text-white">
+                  العلامات
+                </span>
+                <span className="text-xs text-neutral-600 dark:text-neutral-300">
+                  {bookmarks.length > 0
+                    ? `${toArabicDigits(bookmarks.length)} محفوظة`
+                    : 'لا علامات بعد'}
+                </span>
+              </button>
+
+              {/* Tile 9: Bookmark the current page (shows its state) */}
+              <button
+                type="button"
+                onClick={handleToggleCurrentPageBookmark}
+                aria-label={isPageBookmarked ? 'إزالة علامة الصفحة الحالية' : 'حفظ الصفحة الحالية'}
+                aria-pressed={isPageBookmarked}
+                className={`flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border p-4 text-center transition-all active:scale-98 ${
+                  isPageBookmarked
+                    ? 'border-amber-600/60 bg-amber-500/15 dark:border-amber-400/60 dark:bg-amber-400/10'
+                    : 'border-neutral-200 bg-neutral-50 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80'
+                }`}
+              >
+                <Bookmark
+                  className={`h-6 w-6 ${isPageBookmarked ? 'fill-amber-600 text-amber-600 dark:fill-amber-400 dark:text-amber-400' : 'text-black dark:text-white'}`}
+                />
+                <span className="text-sm font-bold text-black dark:text-white">
+                  {isPageBookmarked ? 'محفوظة' : 'حفظ الصفحة'}
+                </span>
+                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  صفحة {toArabicDigits(currentPage)}
+                </span>
+              </button>
+
+              {/* Tile 10: Mark the current page completed (shows its state) */}
+              <button
+                type="button"
+                onClick={() => onTogglePageCompleted(currentPage)}
+                aria-label={isPageCompleted ? 'إلغاء إتمام الصفحة الحالية' : 'أتممت هذه الصفحة'}
+                aria-pressed={isPageCompleted}
+                className={`flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border p-4 text-center transition-all active:scale-98 ${
+                  isPageCompleted
+                    ? 'border-emerald-600/60 bg-emerald-500/15 dark:border-emerald-400/60 dark:bg-emerald-400/10'
+                    : 'border-neutral-200 bg-neutral-50 hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80'
+                }`}
+              >
+                <BookOpenText
+                  className={`h-6 w-6 ${isPageCompleted ? 'text-emerald-700 dark:text-emerald-400' : 'text-black dark:text-white'}`}
+                />
+                <span className="text-sm font-bold text-black dark:text-white">
+                  {isPageCompleted ? 'أُتممت ✓' : 'أتممت الصفحة'}
+                </span>
+                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {isPageCompleted ? 'تُحسب في الختمة' : 'سجّلها في الختمة'}
                 </span>
               </button>
             </div>
@@ -1506,11 +1605,11 @@ export function MushafReader({
                 </label>
                 <div className="flex items-center gap-2">
                   <input
-                    type="number"
-                    min={1}
-                    max={604}
+                    type="text"
+                    inputMode="numeric"
                     value={pageJumpInput}
                     onChange={(e) => setPageJumpInput(e.target.value)}
+                    aria-label="رقم الصفحة للانتقال إليها"
                     className="flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base font-bold tabular-nums text-black focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-white dark:focus:border-white"
                   />
                   <button
@@ -1590,7 +1689,7 @@ export function MushafReader({
                     عدد النتائج: {toArabicDigits(searchCount)}
                   </div>
                 )}
-                {searchResults.slice(0, 60).map((match) => {
+                {searchResults.slice(0, searchVisibleCount).map((match) => {
                   const targetPage =
                     match.page ??
                     resolvePageFromMeta(
@@ -1617,6 +1716,16 @@ export function MushafReader({
                     </button>
                   );
                 })}
+                {searchCount > searchVisibleCount && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchVisibleCount((prev) => prev + 60)}
+                    className="mt-2 min-h-[44px] w-full rounded-xl border border-neutral-300 bg-neutral-50 px-4 text-sm font-bold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
+                  >
+                    عرض المزيد ({toArabicDigits(searchVisibleCount)} من{' '}
+                    {toArabicDigits(searchCount)})
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -49,6 +49,8 @@ export function KhatmaView({
     return Notification.permission;
   });
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
+  // تأكيد إعادة ضبط سجل الختمة: المسح بلا رجعة فلا يحدث بنقرة واحدة.
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const today = getTodayDateString();
   const pagesReadToday = khatma.todayDate === today ? khatma.pagesReadToday : 0;
@@ -390,20 +392,60 @@ export function KhatmaView({
         <div className="flex justify-end">
           <button
             type="button"
-            onClick={() =>
-              onUpdateKhatma((prev) => ({
-                ...prev,
-                completedPages: [],
-                pagesReadToday: 0,
-                todayDate: today,
-              }))
-            }
+            onClick={() => setConfirmResetOpen(true)}
             className="text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
           >
             إعادة ضبط سجل الختمة
           </button>
         </div>
       </section>
+
+      {/* حوار تأكيد إعادة الضبط: المسح وحده داخل زر التأكيد. */}
+      {confirmResetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs"
+          onClick={() => setConfirmResetOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="تأكيد إعادة ضبط سجل الختمة"
+            className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-bold text-black dark:text-white">
+              إعادة ضبط سجل الختمة؟
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+              سيُمسح كل تقدم الختمة — هل أنت متأكد؟
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateKhatma((prev) => ({
+                    ...prev,
+                    completedPages: [],
+                    pagesReadToday: 0,
+                    todayDate: today,
+                  }));
+                  setConfirmResetOpen(false);
+                }}
+                className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700"
+              >
+                نعم، امسح السجل
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetOpen(false)}
+                className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 px-4 text-sm font-bold text-black dark:border-neutral-700 dark:text-white"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Daily Wird & Browser Notification Reminder */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6 space-y-4">

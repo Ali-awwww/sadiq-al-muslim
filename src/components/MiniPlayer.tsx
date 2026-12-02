@@ -7,6 +7,7 @@ import {
   REPEAT_GAP_OPTIONS_SECONDS,
   SLEEP_TIMER_OPTIONS_MINUTES,
   formatSleepRemaining,
+  isRepeatDataReady,
 } from '../lib/audioPlayback';
 import { formatAudioTime, toArabicDigits } from '../lib/arabic';
 
@@ -417,6 +418,7 @@ export function MiniPlayer() {
             ) : (
               <button
                 type="button"
+                disabled={!isRepeatDataReady(currentSurahAyahCount)}
                 onClick={() => {
                   setRepeat({
                     surahNumber: activeTrack.surahNumber,
@@ -427,9 +429,11 @@ export function MiniPlayer() {
                   });
                   setOpenPanel(null);
                 }}
-                className="min-h-[40px] w-full rounded-xl bg-black text-xs font-bold text-white dark:bg-white dark:text-black"
+                className="min-h-[40px] w-full rounded-xl bg-black text-xs font-bold text-white disabled:opacity-50 dark:bg-white dark:text-black"
               >
-                بدء التكرار
+                {isRepeatDataReady(currentSurahAyahCount)
+                  ? 'بدء التكرار'
+                  : 'جارٍ تجهيز التكرار…'}
               </button>
             )}
             <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">

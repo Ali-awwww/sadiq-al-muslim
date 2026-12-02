@@ -23,6 +23,9 @@ interface UnderstandingViewProps {
   initialSurah: number;
   initialAyah: number;
   isDark: boolean;
+  /** Settings toggle «تفعيل ألوان التجويد افتراضياً» — initial value
+   *  of the in-tab tajweed switch (the user can still flip it in-tab). */
+  tajweedEnabled?: boolean;
 }
 
 type SubMode = 'tafsir' | 'tajweed';
@@ -31,6 +34,7 @@ export function UnderstandingView({
   initialSurah,
   initialAyah,
   isDark,
+  tajweedEnabled,
 }: UnderstandingViewProps) {
   const { playAyahSample } = useAudio();
 
@@ -52,8 +56,9 @@ export function UnderstandingView({
   const [tafsirError, setTafsirError] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
-  // Tajweed state
-  const [tajweedActive, setTajweedActive] = useState(true);
+  // Tajweed state — initialised from the Settings toggle; the in-tab
+  // switch still lets the user flip it for this visit.
+  const [tajweedActive, setTajweedActive] = useState(tajweedEnabled ?? true);
 
   useEffect(() => {
     if (initialSurah) {
