@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.13
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.14
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.4.13 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.4.14 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,11 +27,12 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.4.13
+        default: v1.4.14
   push:
     branches: [main]
     paths:
       - 'src/**'
+      - 'tests/**'
       - 'public/**'
       - 'assets/**'
       - 'capacitor.config.json'
@@ -50,6 +51,31 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Verify version consistency (CURRENT_VERSION guard)
+        # يفشل البناء إن اختلف رقم الإصدار بين package.json و
+        # updateCheck.ts (CURRENT_VERSION) و android/app/build.gradle
+        # (versionName) وأي ذكر vX.Y.Z أو versionCode في سير العمل نفسه
+        # — نفس فئة خلل وكيل الهاتف (بطاقة تحديث كاذبة دائمة).
+        # فحص نصي خالص (grep/sed) بلا اعتماد على Node.
+        run: |
+          set -euo pipefail
+          PKG_VERSION=$(grep -m1 '"version"' package.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')
+          CURRENT_VERSION=$(grep -m1 'CURRENT_VERSION =' src/lib/updateCheck.ts | sed -E "s/.*'([^']+)'.*/\1/")
+          GRADLE_VERSION=$(grep -m1 'versionName' android/app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
+          GRADLE_CODE=$(grep -m1 'versionCode' android/app/build.gradle | sed -E 's/[^0-9]//g')
+          echo "package.json=$PKG_VERSION updateCheck.ts=$CURRENT_VERSION build.gradle=$GRADLE_VERSION (code $GRADLE_CODE)"
+          if [ "$PKG_VERSION" != "$CURRENT_VERSION" ]; then echo "MISMATCH: CURRENT_VERSION ($CURRENT_VERSION) != package.json ($PKG_VERSION)"; exit 1; fi
+          if [ "$PKG_VERSION" != "$GRADLE_VERSION" ]; then echo "MISMATCH: build.gradle versionName ($GRADLE_VERSION) != package.json ($PKG_VERSION)"; exit 1; fi
+          WF_VERSIONS=$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows/android-release.yml | sort -u)
+          for v in $WF_VERSIONS; do
+            if [ "$v" != "v$PKG_VERSION" ]; then echo "MISMATCH: workflow mentions $v but package.json is v$PKG_VERSION"; exit 1; fi
+          done
+          WF_CODES=$(grep -oE 'versionCode [0-9]+' .github/workflows/android-release.yml | sed -E 's/[^0-9]//g' | sort -u)
+          for c in $WF_CODES; do
+            if [ "$c" != "$GRADLE_CODE" ]; then echo "MISMATCH: workflow mentions versionCode $c but build.gradle is $GRADLE_CODE"; exit 1; fi
+          done
+          echo "Version consistency OK: $PKG_VERSION (code $GRADLE_CODE)"
 
       - name: Restore misplaced files to their intended paths
         run: |
@@ -174,26 +200,27 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
-          name: sadiq-al-muslim-v1.4.13-apk
+          name: sadiq-al-muslim-v1.4.14-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.4.13
+      - name: Create GitHub release v1.4.14
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.md <<'EOF'
-          الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 18).
+          الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 19).
 
           الجديد في هذا الإصدار:
-          - سرعة تشغيل التلاوة حتى 2x (من 0.5x إلى 2x) من المشغل، محفوظة بين الجلسات.
-          - مؤقت نوم يوقف التلاوة بعد 5 أو 10 أو 15 أو 30 أو 60 دقيقة.
-          - التلاوة تستمر في الخلفية عند تصغير التطبيق أو إطفاء الشاشة.
-          - تكرار آية أو نطاق آيات بعدد مرات (2/3/5/10) وفاصل صمت بين التكرارات — أداة مراجعة بالاستماع.
-          - استئناف القراءة: إعادة فتح سورة تعود إلى آخر صفحة قُرئت فيها، مع شارة «متابعة من حيث توقفت».
-          - رفع زرّي شريط التلاوة إلى حد 44px لهدف اللمس.
-          - إصلاح انحراف ملف القفل (esbuild) فأصبح `npm ci` يعمل من جديد، وترقية إجراءات سير العمل المهملة (setup-java v5 وNode 24).
+          - البحث في القرآن والعلامات المرجعية وإتمام الصفحة أصبحت متاحة من قائمة الصفحة (بلاطات جديدة مع إظهار حالة الصفحة الحالية)، وزر «عرض المزيد» لنتائج البحث.
+          - تحكم الوسائط النظامي (MediaSession): عنوان السورة والقارئ وأزرار التشغيل والتخطي وشريط الموضع في شاشة القفل والإشعارات.
+          - إعداد حجم خط المصحف يعمل الآن في الوضع النصي، ومفتاح ألوان التجويد يحدد حالته الافتراضية في شاشة التفسير.
+          - مهلة 30 ثانية لجلب توقيتات الآيات مع بديل الأوزان عند الفشل، فلا يعلق القفز إلى آية على الاتصال البطيء.
+          - حارس في CI يفشل البناء إن اختلف رقم الإصدار بين package.json وفحص التحديث وbuild.gradle وسير العمل.
+          - تأكيد قبل مسح سجل الختمة، وزر «بدء التكرار» معطّل مع «جارٍ تجهيز التكرار…» حتى تجهز بيانات التوقيت/الأوزان.
+          - إدخال رقم الصفحة يقبل الأرقام العربية (١٢٣).
+          - تصحيح نص ملاحظات الإصدار: إجراءات سير العمل على Node 22 (لا 24).
 
           - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، وتتبع الختمة.
           - فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث.
