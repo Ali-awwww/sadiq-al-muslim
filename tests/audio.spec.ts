@@ -48,6 +48,7 @@ describe('audio api and helper functions', () => {
       expect(getAyahSampleAudio(112, 1)).toEqual({
         url: 'https://cdn.islamic.network/quran/audio/128/ar.minshawi/1.mp3',
         reciterName: 'محمد صديق المنشاوي',
+        isFallback: false,
       });
     });
 
@@ -55,6 +56,7 @@ describe('audio api and helper functions', () => {
       expect(getAyahSampleAudio(109, 6236)).toEqual({
         url: 'https://cdn.islamic.network/quran/audio/128/ar.muhammadayyoub/6236.mp3',
         reciterName: 'محمد أيوب',
+        isFallback: false,
       });
     });
 
@@ -64,6 +66,7 @@ describe('audio api and helper functions', () => {
         expect(result).toEqual({
           url: 'https://cdn.islamic.network/quran/audio/128/ar.minshawi/7.mp3',
           reciterName: 'محمد صديق المنشاوي',
+          isFallback: true,
         });
       }
     });
