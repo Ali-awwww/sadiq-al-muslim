@@ -33,7 +33,7 @@ import {
   getResumeForSurah,
   parseResumeBySurah,
   resolveSurahOpenPage,
-  withResumeUpdated,
+  withResumeUpdatedOrCleared,
   type SurahResumePosition,
 } from '../lib/resumeReading';
 import type {
@@ -46,13 +46,18 @@ import type {
 } from '../types/quran';
 import { ReciterSheet } from './ReciterSheet';
 import { TextReader } from './TextReader';
+import { useWakeLock } from '../hooks/useWakeLock';
 import {
   calculateMushafScale,
+  calculateSpreadScale,
+  clampPageZoom,
   clampValue,
   computeAyahHighlightRect,
   computeDragVisualOffset,
+  computePinchZoom,
   determineSwipeAxis,
   evaluateSwipeRelease,
+  getSpreadPair,
   MUSHAF_PAGE_HEIGHT,
   MUSHAF_PAGE_WIDTH,
   type SwipeAxis,
@@ -77,6 +82,15 @@ interface MushafReaderProps {
   fontSize: number;
   isDark: boolean;
   onToggleDark: () => void;
+  /** تلوين التجويد من الإعدادات (156) — يُمرَّر إلى الوضع النصي. */
+  tajweedEnabled?: boolean;
+  /** إبقاء الشاشة مضيئة أثناء القراءة (177، Wake Lock). */
+  keepAwake?: boolean;
+  /** تمرير تلقائي صامت في الوضع النصي (177) — من الإعدادات. */
+  autoScrollEnabled?: boolean;
+  autoScrollSpeed?: number;
+  /** عرض صفحتين متجاورتين في الوضع الأفقي (183) — افتراضياً مغلق. */
+  spreadEnabled?: boolean;
   bookmarks: BookmarkItem[];
   onToggleBookmark: (item: BookmarkItem) => void;
   lastRead: LastReadPosition | null;
@@ -105,6 +119,11 @@ export function MushafReader({
   fontSize,
   isDark,
   onToggleDark,
+  tajweedEnabled = false,
+  keepAwake = false,
+  autoScrollEnabled = false,
+  autoScrollSpeed = 2,
+  spreadEnabled = false,
   bookmarks,
   onToggleBookmark,
   lastRead,
@@ -164,6 +183,8 @@ export function MushafReader({
     pointerId: number;
     x: number;
     y: number;
+    lastX: number;
+    lastY: number;
     startPanX: number;
     startPanY: number;
     t: number;
@@ -297,11 +318,78 @@ export function MushafReader({
     });
   }, [viewportSize]);
 
-  const zoomFactor = pageZoom / 100;
+  const zoomFactor = clampPageZoom(pageZoom) / 100;
   const pageWidthPx = Math.round(layout.scaledWidth * zoomFactor);
   const pageHeightPx = Math.round(layout.scaledHeight * zoomFactor);
   const maxPanX = Math.max(0, (pageWidthPx - viewportSize.width) / 2);
   const maxPanY = Math.max(0, (pageHeightPx - viewportSize.height) / 2);
+
+  // إبقاء الشاشة مضيئة أثناء القراءة (177): القارئ مثبَّت فقط في
+  // تبويب المصحف، فيُفعَّل القفل هنا ويُحرَّر عند مغادرة التبويب.
+  useWakeLock(keepAwake);
+
+  // عرض صفحتين متجاورتين (183): فرع عرض مضاف بالكامل — أفقي +
+  // عرض ≥ 700 + المفتاح مفعّل. مسار الصفحة الواحدة (تقليب ±1،
+  // مقياس cover، حدود السحب) لا يُمسّ إطلاقاً.
+  const isLandscape = viewportSize.width > viewportSize.height;
+  const spreadActive = spreadEnabled && isLandscape && viewportSize.width >= 700 && !textMode;
+  const spreadPair = useMemo(() => getSpreadPair(currentPage), [currentPage]);
+  const spreadLayout = useMemo(
+    () =>
+      calculateSpreadScale(viewportSize, {
+        width: MUSHAF_PAGE_WIDTH,
+        height: MUSHAF_PAGE_HEIGHT,
+      }),
+    [viewportSize]
+  );
+  const spreadPageWidthPx = Math.round(spreadLayout.scaledWidth);
+  const spreadPageHeightPx = Math.round(spreadLayout.scaledHeight);
+  const [spreadPartnerUrl, setSpreadPartnerUrl] = useState<string | null>(null);
+
+  // تحميل صورة الصفحة الشريكة في العرض المزدوج (عبر خريطة URLs نفسها):
+  // الشريك هو صفحة الزوج التي ليست الصفحة الحالية.
+  const spreadPartnerPage =
+    spreadPair.left === currentPage ? spreadPair.right : spreadPair.left;
+  useEffect(() => {
+    if (!spreadActive || spreadPartnerPage === null) {
+      setSpreadPartnerUrl(null);
+      return;
+    }
+    const partner = spreadPartnerPage;
+    const cached = svgObjectUrlMapRef.current.get(partner);
+    if (cached) {
+      setSpreadPartnerUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    fetchAndCacheMushafSvg(partner)
+      .then((res) => {
+        if (cancelled) {
+          URL.revokeObjectURL(res.objectUrl);
+          return;
+        }
+        if (!svgObjectUrlMapRef.current.has(partner)) {
+          svgObjectUrlMapRef.current.set(partner, res.objectUrl);
+        } else {
+          URL.revokeObjectURL(res.objectUrl);
+        }
+        setSpreadPartnerUrl(svgObjectUrlMapRef.current.get(partner) ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setSpreadPartnerUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [spreadActive, spreadPartnerPage]);
+
+  // تكبير بإصبعين (184): مواضع الإصبعين ومسافتهما الابتدائية.
+  // القرص يضبط pageZoom نفسه (60..130) — بلا حالة تكبير منفصلة.
+  const pinchRef = useRef<{
+    pointers: Map<number, { x: number; y: number }>;
+    startDist: number;
+    startZoom: number;
+  } | null>(null);
 
   const applyStageTransform = useCallback(
     (x: number, y: number, opacity = 1, transition = 'none') => {
@@ -517,6 +605,18 @@ export function MushafReader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [primarySurah.surahNumber, primarySurah.surahName]);
 
+  // آخر صفحة في السورة الحالية (170): صفحة بداية السورة التالية
+  // ناقص 1، أو 604 لآخر سورة. refs[i] صفحة i+1، فأول مرجع لسورة
+  // لاحقة عند الفهرس i يعني أن آخر صفحة الحالية هي i.
+  const lastPageOfSurah = useMemo(() => {
+    const refs = meta?.pages.references;
+    if (!refs || refs.length === 0) return 604;
+    for (let i = 0; i < refs.length; i++) {
+      if (refs[i].surah > primarySurah.surahNumber) return Math.max(1, i);
+    }
+    return 604;
+  }, [meta, primarySurah.surahNumber]);
+
   // Persist last read position by page
   useEffect(() => {
     onUpdateLastRead({
@@ -527,11 +627,14 @@ export function MushafReader({
       updatedAt: Date.now(),
     });
     // موضع الاستئناف الخاص بهذه السورة (مفتاح مستقل عن الختمة).
-    const next = withResumeUpdated(
+    // 170: عند بلوغ آخر صفحة في السورة يُمسح الموضع فتُعاد فتحتها
+    // إلى صفحتها الأولى.
+    const next = withResumeUpdatedOrCleared(
       getResumeMap(),
       primarySurah.surahNumber,
       currentPage,
-      pageStartRef?.ayah ?? 1
+      pageStartRef?.ayah ?? 1,
+      lastPageOfSurah
     );
     resumeMapRef.current = next;
     try {
@@ -544,6 +647,7 @@ export function MushafReader({
     primarySurah.surahNumber,
     primarySurah.surahName,
     pageStartRef?.ayah,
+    lastPageOfSurah,
     onUpdateLastRead,
     getResumeMap,
   ]);
@@ -805,7 +909,33 @@ export function MushafReader({
     if (isTransitioningRef.current) return;
     if (activeModal !== null || reciterSheetOpen) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (dragStartRef.current?.active) return;
+
+    // قرص بإصبعين (184): إصبع ثانٍ أثناء سحب نشط يبدأ القرص بدل
+    // سحب جديد — يضبط pageZoom نفسه (60..130). لا قرص في العرض
+    // المزدوج (صفحتان باحتواء ثابت).
+    if (dragStartRef.current?.active && !spreadActive) {
+      const first = dragStartRef.current;
+      if (e.pointerId !== first.pointerId) {
+        const dist = Math.hypot(e.clientX - first.lastX, e.clientY - first.lastY);
+        if (dist > 10 && !pinchRef.current) {
+          pinchRef.current = {
+            pointers: new Map([
+              [first.pointerId, { x: first.lastX, y: first.lastY }],
+              [e.pointerId, { x: e.clientX, y: e.clientY }],
+            ]),
+            startDist: dist,
+            startZoom: clampPageZoom(pageZoom),
+          };
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore pointer capture unsupported
+          }
+          return;
+        }
+      }
+      return;
+    }
 
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -816,6 +946,8 @@ export function MushafReader({
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
       startPanX: panOffsetRef.current.x,
       startPanY: panOffsetRef.current.y,
       t: Date.now(),
@@ -827,8 +959,23 @@ export function MushafReader({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // قرص نشط: حدّث موضع الإصبع واحسب التكبير من المسافة.
+    const pinch = pinchRef.current;
+    if (pinch) {
+      if (!pinch.pointers.has(e.pointerId)) return;
+      pinch.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const pts = Array.from(pinch.pointers.values());
+      if (pts.length >= 2) {
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        onChangePageZoom(computePinchZoom(pinch.startDist, dist, pinch.startZoom));
+      }
+      return;
+    }
+
     const drag = dragStartRef.current;
     if (!drag?.active || drag.pointerId !== e.pointerId || isTransitioningRef.current) return;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
 
@@ -872,6 +1019,17 @@ export function MushafReader({
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    // نهاية القرص: رفع إصبع ينهي الإيماءة كلها (بلا تقليب صفحة).
+    if (pinchRef.current) {
+      if (pinchRef.current.pointers.has(e.pointerId)) {
+        pinchRef.current.pointers.delete(e.pointerId);
+        if (pinchRef.current.pointers.size < 2) {
+          pinchRef.current = null;
+          dragStartRef.current = null;
+        }
+      }
+      return;
+    }
     const drag = dragStartRef.current;
     if (!drag?.active || drag.pointerId !== e.pointerId) return;
     try {
@@ -955,6 +1113,16 @@ export function MushafReader({
   };
 
   const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pinchRef.current) {
+      if (pinchRef.current.pointers.has(e.pointerId)) {
+        pinchRef.current.pointers.delete(e.pointerId);
+        if (pinchRef.current.pointers.size < 2) {
+          pinchRef.current = null;
+          dragStartRef.current = null;
+        }
+      }
+      return;
+    }
     const drag = dragStartRef.current;
     if (!drag?.active || drag.pointerId !== e.pointerId) return;
     const hadSwipeOffset = Math.abs(drag.lastSwipeDeltaX) > 0.5;
@@ -977,7 +1145,11 @@ export function MushafReader({
   }, [meta, surahFilter]);
 
   return (
-    <div className="relative flex-1 min-h-0 w-full h-full bg-[#FAF6EC] overflow-hidden">
+    <div
+      className={`relative flex-1 min-h-0 w-full h-full overflow-hidden ${
+        isDark ? 'bg-[#14110c]' : 'bg-[#FAF6EC]'
+      }`}
+    >
       {/* Compact Floating Header with Single Menu Button */}
       <header
         onClick={(e) => {
@@ -1025,6 +1197,10 @@ export function MushafReader({
           hasActiveAudio={activeTrack !== null}
           textSizePercent={pageZoom}
           baseFontSizePx={fontSize}
+          tajweedEnabled={tajweedEnabled}
+          isDark={isDark}
+          autoScrollEnabled={autoScrollEnabled}
+          autoScrollSpeed={autoScrollSpeed}
           onVisiblePageChange={handleTextVisiblePageChange}
           onToggleControls={() =>
             setControlsVisible((prev) => {
@@ -1042,16 +1218,28 @@ export function MushafReader({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerCancel}
-        className="w-full h-full touch-none select-none cursor-grab active:cursor-grabbing bg-[#FAF6EC] overflow-hidden flex items-center justify-center"
+        className={`w-full h-full touch-none select-none cursor-grab active:cursor-grabbing overflow-hidden flex items-center justify-center ${
+          isDark ? 'bg-[#14110c]' : 'bg-[#FAF6EC]'
+        }`}
       >
         <div
           ref={pageStageRef}
-          className="relative shrink-0 flex items-center justify-center bg-[#FAF6EC]"
-          style={{
-            width: `${pageWidthPx}px`,
-            height: `${pageHeightPx}px`,
-            willChange: 'transform, opacity',
-          }}
+          className={`relative shrink-0 flex items-center justify-center ${
+            isDark ? 'bg-[#14110c]' : 'bg-[#FAF6EC]'
+          }`}
+          style={
+            spreadActive
+              ? {
+                  width: `${spreadPageWidthPx * 2}px`,
+                  height: `${spreadPageHeightPx}px`,
+                  willChange: 'transform, opacity',
+                }
+              : {
+                  width: `${pageWidthPx}px`,
+                  height: `${pageHeightPx}px`,
+                  willChange: 'transform, opacity',
+                }
+          }
         >
           {loading && !pageSvgUrl ? (
             <div
@@ -1082,24 +1270,132 @@ export function MushafReader({
             </div>
           ) : (
             <>
-              {pageSvgUrl && (
-                <img
-                  src={pageSvgUrl}
-                  alt={`صفحة ${currentPage} من المصحف المدني`}
-                  width={pageWidthPx}
-                  height={pageHeightPx}
-                  draggable={false}
-                  style={{
-                    width: `${pageWidthPx}px`,
-                    height: `${pageHeightPx}px`,
-                    maxWidth: 'none',
-                    maxHeight: 'none',
-                  }}
-                  className="block object-contain pointer-events-none select-none"
-                />
+              {spreadActive ? (
+                /* عرض صفحتين متجاورتين (183): اليسرى (التالية) ثم
+                   اليمنى (الأسبق) في صف LTR — الإقران RTL. */
+                <div dir="ltr" className="flex items-center justify-center">
+                  {spreadPair.left !== null &&
+                    (spreadPair.left === currentPage ? (
+                      pageSvgUrl && (
+                        <img
+                          src={pageSvgUrl}
+                          alt={`صفحة ${currentPage} من المصحف المدني — ${primarySurah.surahName}`}
+                          role="img"
+                          aria-label={`صفحة ${currentPage} من المصحف، سورة ${primarySurah.surahName}`}
+                          width={spreadPageWidthPx}
+                          height={spreadPageHeightPx}
+                          draggable={false}
+                          style={{
+                            width: `${spreadPageWidthPx}px`,
+                            height: `${spreadPageHeightPx}px`,
+                            maxWidth: 'none',
+                            maxHeight: 'none',
+                            filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
+                          }}
+                          className="block object-contain pointer-events-none select-none"
+                        />
+                      )
+                    ) : spreadPartnerUrl ? (
+                      <img
+                        src={spreadPartnerUrl}
+                        alt={`صفحة ${spreadPair.left} من المصحف المدني — ${primarySurah.surahName}`}
+                        role="img"
+                        aria-label={`صفحة ${spreadPair.left} من المصحف، سورة ${primarySurah.surahName}`}
+                        width={spreadPageWidthPx}
+                        height={spreadPageHeightPx}
+                        draggable={false}
+                        style={{
+                          width: `${spreadPageWidthPx}px`,
+                          height: `${spreadPageHeightPx}px`,
+                          maxWidth: 'none',
+                          maxHeight: 'none',
+                          filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
+                        }}
+                        className="block object-contain pointer-events-none select-none"
+                      />
+                    ) : (
+                      <span
+                        style={{
+                          width: `${spreadPageWidthPx}px`,
+                          height: `${spreadPageHeightPx}px`,
+                        }}
+                        className="block"
+                      />
+                    ))}
+                  {spreadPair.right !== null &&
+                    (spreadPair.right === currentPage ? (
+                      pageSvgUrl && (
+                        <img
+                          src={pageSvgUrl}
+                          alt={`صفحة ${currentPage} من المصحف المدني — ${primarySurah.surahName}`}
+                          role="img"
+                          aria-label={`صفحة ${currentPage} من المصحف، سورة ${primarySurah.surahName}`}
+                          width={spreadPageWidthPx}
+                          height={spreadPageHeightPx}
+                          draggable={false}
+                          style={{
+                            width: `${spreadPageWidthPx}px`,
+                            height: `${spreadPageHeightPx}px`,
+                            maxWidth: 'none',
+                            maxHeight: 'none',
+                            filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
+                          }}
+                          className="block object-contain pointer-events-none select-none"
+                        />
+                      )
+                    ) : spreadPartnerUrl ? (
+                      <img
+                        src={spreadPartnerUrl}
+                        alt={`صفحة ${spreadPair.right} من المصحف المدني — ${primarySurah.surahName}`}
+                        role="img"
+                        aria-label={`صفحة ${spreadPair.right} من المصحف، سورة ${primarySurah.surahName}`}
+                        width={spreadPageWidthPx}
+                        height={spreadPageHeightPx}
+                        draggable={false}
+                        style={{
+                          width: `${spreadPageWidthPx}px`,
+                          height: `${spreadPageHeightPx}px`,
+                          maxWidth: 'none',
+                          maxHeight: 'none',
+                          filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
+                        }}
+                        className="block object-contain pointer-events-none select-none"
+                      />
+                    ) : (
+                      <span
+                        style={{
+                          width: `${spreadPageWidthPx}px`,
+                          height: `${spreadPageHeightPx}px`,
+                        }}
+                        className="block"
+                      />
+                    ))}
+                </div>
+              ) : (
+                pageSvgUrl && (
+                  <img
+                    src={pageSvgUrl}
+                    alt={`صفحة ${currentPage} من المصحف المدني — ${primarySurah.surahName}`}
+                    role="img"
+                    aria-label={`صفحة ${currentPage} من المصحف، سورة ${primarySurah.surahName}`}
+                    width={pageWidthPx}
+                    height={pageHeightPx}
+                    draggable={false}
+                    style={{
+                      width: `${pageWidthPx}px`,
+                      height: `${pageHeightPx}px`,
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      // 165: تعتيم الصفحة في الوضع الداكن — بصري فقط،
+                      // لا يمسّ التخطيط ولا مقياس cover (البند 22).
+                      filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
+                    }}
+                    className="block object-contain pointer-events-none select-none"
+                  />
+                )
               )}
-              {/* Translucent yellow highlight behind/over active recited ayah */}
-              {activeAyahHighlight && (
+              {/* Translucent yellow highlight behind/over active recited ayah (single-page only) */}
+              {activeAyahHighlight && !spreadActive && (
                 <div
                   data-testid="ayah-highlight"
                   aria-hidden="true"
