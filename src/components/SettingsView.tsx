@@ -1,12 +1,18 @@
 import { Check, ExternalLink, Loader2, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_AYAH_SAMPLE_FALLBACK,
   ALQURAN_BASE,
   MP3QURAN_RECITERS_URL,
 } from '../lib/api';
 import { toArabicDigits } from '../lib/arabic';
+import {
+  buildBackupJson,
+  parseBackupJson,
+  shareBackupFile,
+} from '../lib/backup';
 import { clearAllCaches, getCacheStats } from '../lib/cache';
+import { syncWirdReminderFromStorage } from '../lib/nativeReminders';
 import {
   CURRENT_VERSION,
   fetchLatestRelease,
@@ -37,6 +43,15 @@ export function SettingsView({
     'idle' | 'checking' | 'latest' | 'available' | 'error'
   >('idle');
   const [latestUpdate, setLatestUpdate] = useState<UpdateInfo | null>(null);
+  // نسخة احتياطية (187): تصدير/استيراد العلامات والتقدم والإعدادات.
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [pendingImport, setPendingImport] = useState<Record<
+    string,
+    unknown
+  > | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const refreshStats = useCallback(async () => {
     const stats = await getCacheStats();
@@ -74,6 +89,64 @@ export function SettingsView({
     } else {
       setUpdateStatus('latest');
     }
+  };
+
+  // 187: تصدير النسخة الاحتياطية عبر مشاركة النظام (ملف) — أبداً
+  // عبر <a download> (لا يحفظ شيئاً في WebView أندرويد).
+  const handleExportBackup = async () => {
+    setBackupNotice(null);
+    setBackupError(null);
+    setExportingBackup(true);
+    try {
+      const json = buildBackupJson(window.localStorage);
+      const shared = await shareBackupFile(json);
+      if (shared) {
+        setBackupNotice('تمت مشاركة النسخة الاحتياطية — احفظ الملف في مكان آمن.');
+      } else {
+        setBackupError(
+          'مشاركة الملفات غير مدعومة على هذا الجهاز — جرّب التصدير من تطبيق أندرويد.'
+        );
+      }
+    } catch {
+      setBackupError('تعذّر تصدير النسخة الاحتياطية.');
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleImportFileSelected = async (file: File | null) => {
+    setBackupNotice(null);
+    setBackupError(null);
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = parseBackupJson(text);
+      setPendingImport(data);
+    } catch (err) {
+      setBackupError(
+        err instanceof Error ? err.message : 'تعذّر قراءة ملف النسخة الاحتياطية.'
+      );
+    }
+  };
+
+  // 187: الاستيراد بعد التأكيد — كتابة فوق بيانات قائمة، ثم إعادة
+  // مزامنة التذكير، ثم إعادة تحميل التطبيق لقراءة البيانات الجديدة.
+  const handleConfirmImport = () => {
+    if (!pendingImport) return;
+    try {
+      for (const [key, value] of Object.entries(pendingImport)) {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      }
+    } catch {
+      setBackupError('تعذّر كتابة البيانات المستوردة — مساحة التخزين ممتلئة؟');
+      setPendingImport(null);
+      return;
+    }
+    setPendingImport(null);
+    setBackupNotice('تم الاستيراد — يُعاد تحميل التطبيق الآن.');
+    void syncWirdReminderFromStorage().finally(() => {
+      window.location.reload();
+    });
   };
 
   return (
@@ -234,6 +307,115 @@ export function SettingsView({
         </button>
       </section>
 
+      {/* القراءة: إبقاء الشاشة مضيئة + تمرير تلقائي + صفحتان (177/183) */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-4">
+        <h2 className="text-sm font-bold text-black dark:text-white">القراءة</h2>
+
+        <button
+          type="button"
+          onClick={() =>
+            onUpdateSettings((prev) => ({
+              ...prev,
+              keepAwake: !prev.keepAwake,
+            }))
+          }
+          aria-pressed={settings.keepAwake ?? false}
+          className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
+        >
+          <span>إبقاء الشاشة مضيئة أثناء القراءة</span>
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-full border ${
+              settings.keepAwake
+                ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                : 'border-neutral-300 dark:border-neutral-700'
+            }`}
+          >
+            {settings.keepAwake && <Check className="h-3.5 w-3.5" />}
+          </span>
+        </button>
+
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateSettings((prev) => ({
+                ...prev,
+                autoScrollEnabled: !prev.autoScrollEnabled,
+              }))
+            }
+            aria-pressed={settings.autoScrollEnabled ?? false}
+            className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
+          >
+            <span>تمرير تلقائي في الوضع النصي (بلا صوت)</span>
+            <span
+              className={`flex h-6 w-6 items-center justify-center rounded-full border ${
+                settings.autoScrollEnabled
+                  ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                  : 'border-neutral-300 dark:border-neutral-700'
+              }`}
+            >
+              {settings.autoScrollEnabled && <Check className="h-3.5 w-3.5" />}
+            </span>
+          </button>
+          {settings.autoScrollEnabled && (
+            <div className="flex items-center gap-3 px-1">
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                سرعة التمرير
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[1, 2, 3, 4, 5].map((speed) => (
+                  <button
+                    key={speed}
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        autoScrollSpeed: speed,
+                      }))
+                    }
+                    aria-pressed={(settings.autoScrollSpeed ?? 2) === speed}
+                    className={`min-h-[44px] min-w-[44px] rounded-lg px-3 text-xs font-bold tabular-nums ${
+                      (settings.autoScrollSpeed ?? 2) === speed
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'border border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300'
+                    }`}
+                  >
+                    {toArabicDigits(speed)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            onUpdateSettings((prev) => ({
+              ...prev,
+              spreadEnabled: !prev.spreadEnabled,
+            }))
+          }
+          aria-pressed={settings.spreadEnabled ?? false}
+          className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
+        >
+          <span>عرض صفحتين متجاورتين في الوضع الأفقي</span>
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-full border ${
+              settings.spreadEnabled
+                ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                : 'border-neutral-300 dark:border-neutral-700'
+            }`}
+          >
+            {settings.spreadEnabled && <Check className="h-3.5 w-3.5" />}
+          </span>
+        </button>
+        <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          يعمل العرض المزدوج في الوضع الأفقي على الشاشات العريضة فقط؛
+          والصفحة الأولى (الفاتحة) تبقى منفردة.
+        </p>
+      </section>
+
       {/* Offline Cache Management */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -271,6 +453,97 @@ export function SettingsView({
           )}
         </div>
       </section>
+
+      {/* نسخة احتياطية (187): العلامات والتقدم والإعدادات */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-3">
+        <h2 className="text-sm font-bold text-black dark:text-white">
+          نسخة احتياطية
+        </h2>
+        <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+          تصدير العلامات والتقدم والإعدادات كملف، واستيراده لاحقاً
+          (مثلاً بعد تحديث أو على هاتف آخر). الاستيراد يكتب فوق
+          البيانات الحالية بعد تأكيدك.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={exportingBackup}
+            onClick={() => void handleExportBackup()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-white dark:text-black"
+          >
+            {exportingBackup && <Loader2 className="h-4 w-4 animate-spin" />}
+            <span>تصدير نسخة احتياطية</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-neutral-300 px-5 py-2.5 text-xs font-bold text-black hover:bg-neutral-50 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-950"
+          >
+            <span>استيراد نسخة احتياطية</span>
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            aria-label="اختيار ملف نسخة احتياطية"
+            className="hidden"
+            onChange={(e) => {
+              void handleImportFileSelected(e.target.files?.[0] ?? null);
+              e.target.value = '';
+            }}
+          />
+        </div>
+        {backupNotice && (
+          <p className="text-xs font-semibold text-black dark:text-white">
+            {backupNotice}
+          </p>
+        )}
+        {backupError && (
+          <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+            {backupError}
+          </p>
+        )}
+      </section>
+
+      {/* حوار تأكيد الاستيراد: الكتابة فوق بيانات قائمة لا تحدث بنقرة واحدة. */}
+      {pendingImport && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs"
+          onClick={() => setPendingImport(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="تأكيد استيراد النسخة الاحتياطية"
+            className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-bold text-black dark:text-white">
+              استيراد النسخة الاحتياطية؟
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+              ستُكتب بيانات النسخة (العلامات، التقدم، الإعدادات) فوق
+              بياناتك الحالية — هل أنت متأكد؟
+            </p>
+            <div className="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmImport}
+                className="min-h-[44px] flex-1 rounded-xl bg-black px-4 text-sm font-bold text-white dark:bg-white dark:text-black"
+              >
+                نعم، استورد
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingImport(null)}
+                className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 px-4 text-sm font-bold text-black dark:border-neutral-700 dark:text-white"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Updates */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-3">
