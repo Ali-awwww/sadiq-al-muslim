@@ -261,6 +261,7 @@ function AppShell() {
           }
           pageZoom={pageZoom}
           onChangePageZoom={setPageZoom}
+          fontSize={settings.fontSize}
           isDark={isDark}
           onToggleDark={handleToggleDarkQuick}
           bookmarks={bookmarks}
@@ -290,6 +291,7 @@ function AppShell() {
           initialSurah={tafsirTarget.surah}
           initialAyah={tafsirTarget.ayah}
           isDark={isDark}
+          tajweedEnabled={settings.tajweedEnabled}
         />
       )}
 
