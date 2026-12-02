@@ -27,6 +27,15 @@ export const DEFAULT_AYAH_SAMPLE_FALLBACK = {
 // Exact 5 reciter IDs specified
 export const ALLOWED_RECITER_IDS = [112, 109, 92, 137, 81] as const;
 
+/** قائمة القراء المحفوظة مع طابعها الزمني (168). */
+export interface ReciterCacheEntry {
+  data: Reciter[];
+  savedAt: number;
+}
+
+/** صلاحية قائمة القراء المحفوظة (جزئية كانت أو كاملة): 24 ساعة. */
+export const RECITER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
 export interface FetchResult<T> {
   data: T;
   fromCache: boolean;
@@ -305,10 +314,15 @@ interface RawMp3Reciter {
 }
 
 export async function fetchFiveReciters(): Promise<FetchResult<Reciter[]>> {
-  const cacheKey = 'reciters_five_v3_sorted';
-  const cached = await idbGet<Reciter[]>(cacheKey);
-  if (cached && cached.length === 5) {
-    return { data: cached, fromCache: true };
+  const cacheKey = 'reciters_five_v4_partial';
+  const cached = await idbGet<ReciterCacheEntry>(cacheKey);
+  // القائمة الجزئية محفوظة مع طابع زمني (168): تُستخدم 24 ساعة
+  // حتى لو غاب قارئ — لا إعادة جلب عند كل تشغيل.
+  if (cached && Array.isArray(cached.data) && cached.data.length > 0) {
+    const ageMs = Date.now() - (cached.savedAt ?? 0);
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < RECITER_CACHE_TTL_MS) {
+      return { data: cached.data, fromCache: true };
+    }
   }
 
   const json = await fetchJson<{ reciters?: RawMp3Reciter[] }>(MP3QURAN_RECITERS_URL);
@@ -345,8 +359,32 @@ export async function fetchFiveReciters(): Promise<FetchResult<Reciter[]>> {
     throw new Error('لم يتم العثور على بيانات القراء الخمسة من الخادم');
   }
 
-  await idbSet(cacheKey, filtered);
+  // تُحفَظ القائمة الجزئية أيضاً (مع طابعها الزمني) — لا تُرفَض
+  // لمجرد غياب قارئ؛ الغائب يُعرض باسمه «غير متاح حالياً» (168).
+  await idbSet(cacheKey, {
+    data: filtered,
+    savedAt: Date.now(),
+  } satisfies ReciterCacheEntry);
   return { data: filtered, fromCache: false };
+}
+
+/** أسماء القراء الخمسة المعتمدين (من mp3quran — تحققنا 2026-12-02). */
+export const RECITER_NAMES: Record<number, string> = {
+  112: 'محمد صديق المنشاوي',
+  109: 'محمد أيوب',
+  92: 'ياسر الدوسري',
+  137: 'أحمد طالب بن حميد',
+  81: 'فارس عباد',
+};
+
+/** أسماء القراء المعتمدين الغائبين عن القائمة المجلوبة (168). */
+export function getUnavailableReciterNames(reciters: Reciter[]): string[] {
+  const present = new Set(reciters.map((r) => r.id));
+  const missing: string[] = [];
+  for (const id of ALLOWED_RECITER_IDS) {
+    if (!present.has(id)) missing.push(RECITER_NAMES[id] ?? `القارئ رقم ${id}`);
+  }
+  return missing;
 }
 
 export function getSurahAudioUrl(moshaf: Moshaf, surahNumber: number): string {
