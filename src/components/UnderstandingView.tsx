@@ -1,6 +1,7 @@
 import {
   ChevronLeft,
   ChevronRight,
+  Image as ImageIcon,
   Loader2,
   RotateCcw,
   Volume2,
@@ -15,6 +16,7 @@ import {
 } from '../lib/api';
 import { stripLeadingBasmala, toArabicDigits } from '../lib/arabic';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
+import { shareAyahAsImage } from '../lib/shareImage';
 import type { QuranMeta, SurahData } from '../types/quran';
 import { TajweedLegend, TajweedText } from './TajweedText';
 
@@ -59,6 +61,9 @@ export function UnderstandingView({
   // Tajweed state — initialised from the Settings toggle; the in-tab
   // switch still lets the user flip it for this visit.
   const [tajweedActive, setTajweedActive] = useState(tajweedEnabled ?? true);
+  // مشاركة آية كصورة من شاشة التفسير (182).
+  const [sharingAyah, setSharingAyah] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSurah) {
@@ -135,6 +140,31 @@ export function UnderstandingView({
     () => uthmaniData?.ayahs.find((a) => a.numberInSurah === safeAyahNum) ?? null,
     [uthmaniData, safeAyahNum]
   );
+
+  const handleShareCurrentAyah = useCallback(async () => {
+    if (!currentUthmaniAyah) return;
+    setSharingAyah(true);
+    setShareFeedback(null);
+    try {
+      await shareAyahAsImage({
+        ayahText: stripLeadingBasmala(
+          currentUthmaniAyah.text,
+          selectedSurah,
+          currentUthmaniAyah.numberInSurah
+        ),
+        surahName: uthmaniData?.name ?? '',
+        ayahNumber: safeAyahNum,
+        darkMode: isDark,
+      });
+      setShareFeedback('تم تجهيز صورة الآية للمشاركة');
+      setTimeout(() => setShareFeedback(null), 3000);
+    } catch {
+      setShareFeedback('تعذّر تصدير ومشاركة صورة الآية');
+      setTimeout(() => setShareFeedback(null), 3000);
+    } finally {
+      setSharingAyah(false);
+    }
+  }, [currentUthmaniAyah, selectedSurah, uthmaniData?.name, safeAyahNum, isDark]);
 
   const sanitizedHtml = useMemo(() => {
     if (!tafsirContent?.isHtml || !tafsirContent.text) return '';
@@ -261,16 +291,32 @@ export function UnderstandingView({
                 <span>
                   {uthmaniData?.name} · الآية {toArabicDigits(safeAyahNum)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void playAyahSample(currentUthmaniAyah, uthmaniData?.name ?? '')
-                  }
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900"
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>استماع (عينة)</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void playAyahSample(currentUthmaniAyah, uthmaniData?.name ?? '')
+                    }
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span>استماع (عينة)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sharingAyah}
+                    onClick={() => void handleShareCurrentAyah()}
+                    aria-label="مشاركة الآية كصورة"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900 disabled:opacity-50"
+                  >
+                    {sharingAyah ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ImageIcon className="h-3.5 w-3.5" />
+                    )}
+                    <span>مشاركة كصورة</span>
+                  </button>
+                </div>
               </div>
               <p className="font-quran text-2xl sm:text-[26px] leading-[2.2] text-black dark:text-white">
                 {stripLeadingBasmala(
@@ -280,6 +326,11 @@ export function UnderstandingView({
                 )}{' '}
                 <span className="text-xl">﴿{toArabicDigits(safeAyahNum)}﴾</span>
               </p>
+              {shareFeedback && (
+                <p className="mt-2 text-xs font-semibold text-black dark:text-white">
+                  {shareFeedback}
+                </p>
+              )}
             </div>
           )}
 
@@ -292,7 +343,7 @@ export function UnderstandingView({
                 aria-label="اختيار كتاب التفسير"
                 value={tafsirEdition}
                 onChange={(e) => setTafsirEdition(e.target.value)}
-                className="min-h-[36px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
+                className="min-h-[44px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
               >
                 {TAFSIR_EDITIONS.map((ed) => (
                   <option key={ed.id} value={ed.id}>
@@ -416,7 +467,7 @@ export function UnderstandingView({
               {uthmaniData?.name}
             </h2>
             <div className="font-quran text-2xl leading-[2.3] text-justify text-black dark:text-white">
-              {uthmaniData?.ayahs.slice(0, 40).map((ayah) => (
+              {uthmaniData?.ayahs.map((ayah) => (
                 <span key={ayah.number}>
                   <TajweedText
                     text={stripLeadingBasmala(
@@ -432,12 +483,6 @@ export function UnderstandingView({
                   </span>{' '}
                 </span>
               ))}
-              {uthmaniData && uthmaniData.ayahs.length > 40 && (
-                <p className="mt-4 font-ui text-xs text-center text-neutral-500 dark:text-neutral-400">
-                  تُعرض أول ٤٠ آية هنا للمعاينة السريعة؛ يمكنك تفعيل التجويد لكامل المصحف من
-                  شاشة المصحف.
-                </p>
-              )}
             </div>
           </div>
         </div>
