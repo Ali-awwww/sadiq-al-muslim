@@ -3,6 +3,7 @@ import { BottomTabBar } from './components/BottomTabBar';
 import { KhatmaView } from './components/KhatmaView';
 import { MiniPlayer } from './components/MiniPlayer';
 import { MushafReader } from './components/MushafReader';
+import { OnboardingWizard } from './components/OnboardingWizard';
 import { RecitersView } from './components/RecitersView';
 import { SettingsView } from './components/SettingsView';
 import { UnderstandingView } from './components/UnderstandingView';
@@ -10,7 +11,14 @@ import { AudioProvider, useAudio } from './context/AudioContext';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { fetchFiveReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString } from './lib/arabic';
-import { isNativePlatform } from './lib/nativeReminders';
+import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
+import {
+  cancelEveningNudge,
+  isNativePlatform,
+  scheduleEveningNudge,
+  syncWirdReminder,
+} from './lib/nativeReminders';
+import { isOnboardingDone, ONBOARDING_DONE_KEY } from './lib/onboarding';
 import { checkUpdateForLaunch, dismissUpdateForToday, getUpdateSummary } from './lib/updateCheck';
 import type { UpdateInfo } from './lib/updateCheck';
 import type {
@@ -156,9 +164,19 @@ function AppShell() {
   // reminder is scheduled via Capacitor LocalNotifications instead, and
   // Web Notifications do not exist in the Android WebView at all).
   const lastNotifiedDateRef = useRef<string | null>(null);
+  const lastNotified2DateRef = useRef<string | null>(null);
+  const lastNudgedDateRef = useRef<string | null>(null);
+  const pagesToday =
+    khatma.todayDate === getTodayDateString() ? khatma.pagesReadToday : 0;
   useEffect(() => {
     if (isNativePlatform()) return;
-    if (!khatma.reminderEnabled) return;
+    if (
+      !khatma.reminderEnabled &&
+      !khatma.reminderEnabled2 &&
+      !khatma.eveningNudgeEnabled
+    ) {
+      return;
+    }
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       return;
     }
@@ -169,17 +187,113 @@ function AppShell() {
         now.getMinutes()
       ).padStart(2, '0')}`;
       const todayStr = getTodayDateString();
-      if (hhmm === khatma.reminderTime && lastNotifiedDateRef.current !== todayStr) {
+      if (
+        khatma.reminderEnabled &&
+        hhmm === khatma.reminderTime &&
+        lastNotifiedDateRef.current !== todayStr
+      ) {
         lastNotifiedDateRef.current = todayStr;
         new Notification('صديق المسلم — حان وقت وردك اليومي', {
           body: `ابدأ قراءة وردك اليومي من الصفحة ${lastRead?.page ?? 1}.`,
+        });
+      }
+      // 181: وقت التذكير الثاني (ويب).
+      if (
+        khatma.reminderEnabled2 &&
+        hhmm === (khatma.reminderTime2 ?? '20:00') &&
+        lastNotified2DateRef.current !== todayStr
+      ) {
+        lastNotified2DateRef.current = todayStr;
+        new Notification('صديق المسلم — حان وقت وردك اليومي', {
+          body: `ابدأ قراءة وردك اليومي من الصفحة ${lastRead?.page ?? 1}.`,
+        });
+      }
+      // 181: تذكير الفوات المسائي (ويب) — فقط إن لم تُقرأ أي صفحة اليوم.
+      if (
+        khatma.eveningNudgeEnabled &&
+        hhmm === (khatma.eveningNudgeTime ?? '21:00') &&
+        lastNudgedDateRef.current !== todayStr &&
+        pagesToday === 0
+      ) {
+        lastNudgedDateRef.current = todayStr;
+        new Notification('صديق المسلم — لم تقرأ وردك بعد', {
+          body: 'لم تُكمل وردك اليوم بعد — صفحة واحدة تكفي لتبدأ.',
         });
       }
     };
 
     const interval = setInterval(checkReminder, 30000);
     return () => clearInterval(interval);
-  }, [khatma.reminderEnabled, khatma.reminderTime, lastRead?.page]);
+  }, [
+    khatma.reminderEnabled,
+    khatma.reminderTime,
+    khatma.reminderEnabled2,
+    khatma.reminderTime2,
+    khatma.eveningNudgeEnabled,
+    khatma.eveningNudgeTime,
+    pagesToday,
+    lastRead?.page,
+  ]);
+
+  // 181: جدولة تذكير الفوات المسائي عند التشغيل — فقط إن لم تُقرأ
+  // أي صفحة اليوم بعد. (إن لم يُفتح التطبيق إطلاقاً فلا تذكير —
+  // حدّ موثّق في nativeReminders.)
+  useEffect(() => {
+    if (!khatma.eveningNudgeEnabled) return;
+    if (pagesToday > 0) return;
+    void scheduleEveningNudge(khatma.eveningNudgeTime ?? '21:00', pagesToday);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 181: إلغاء تذكير الفوات فور إتمام أول صفحة اليوم.
+  useEffect(() => {
+    if (pagesToday > 0) void cancelEveningNudge();
+  }, [pagesToday]);
+
+  // معالج الإعداد الأولي (180): يُعرض مرة واحدة عند أول فتح.
+  const [onboardingDone, setOnboardingDone] = useState<boolean>(() => {
+    try {
+      return isOnboardingDone(localStorage.getItem(ONBOARDING_DONE_KEY));
+    } catch {
+      return true;
+    }
+  });
+
+  const finishOnboarding = useCallback(() => {
+    try {
+      localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    } catch {
+      // تجاهل.
+    }
+    setOnboardingDone(true);
+  }, []);
+
+  const handleOnboardingDone = useCallback(
+    (choices: {
+      defaultReciterId: number;
+      theme: 'light' | 'dark' | 'system';
+      dailyGoalPages: number;
+      reminderEnabled: boolean;
+      reminderTime: string;
+    }) => {
+      setSettings((prev) => ({
+        ...prev,
+        defaultReciterId: choices.defaultReciterId,
+        theme: choices.theme,
+      }));
+      setKhatma((prev) => ({
+        ...prev,
+        dailyGoalPages: choices.dailyGoalPages,
+        reminderEnabled: choices.reminderEnabled,
+        reminderTime: choices.reminderTime,
+      }));
+      if (choices.reminderEnabled) {
+        void syncWirdReminder(true, choices.reminderTime);
+      }
+      finishOnboarding();
+    },
+    [setSettings, setKhatma, finishOnboarding]
+  );
 
   const handleToggleBookmark = useCallback(
     (item: BookmarkItem) => {
@@ -198,22 +312,12 @@ function AppShell() {
     (page: number) => {
       const today = getTodayDateString();
       setKhatma((prev) => {
-        const exists = prev.completedPages.includes(page);
-        const prevTodayCount = prev.todayDate === today ? prev.pagesReadToday : 0;
-        if (exists) {
-          return {
-            ...prev,
-            todayDate: today,
-            pagesReadToday: Math.max(0, prevTodayCount - 1),
-            completedPages: prev.completedPages.filter((p) => p !== page),
-          };
+        // 162: التمييز من القارئ يمر عبر سجل الختمة نفسه — العداد
+        // والمجموعة يتحركان معاً في الاتجاهين.
+        if (prev.completedPages.includes(page)) {
+          return unmarkPageCompleted(prev, page, today);
         }
-        return {
-          ...prev,
-          todayDate: today,
-          pagesReadToday: prevTodayCount + 1,
-          completedPages: [...prev.completedPages, page].sort((a, b) => a - b),
-        };
+        return markPageCompleted(prev, page, today);
       });
     },
     [setKhatma]
@@ -264,6 +368,11 @@ function AppShell() {
           fontSize={settings.fontSize}
           isDark={isDark}
           onToggleDark={handleToggleDarkQuick}
+          tajweedEnabled={settings.tajweedEnabled}
+          keepAwake={settings.keepAwake ?? false}
+          autoScrollEnabled={settings.autoScrollEnabled ?? false}
+          autoScrollSpeed={settings.autoScrollSpeed ?? 2}
+          spreadEnabled={settings.spreadEnabled ?? false}
           bookmarks={bookmarks}
           onToggleBookmark={handleToggleBookmark}
           lastRead={lastRead}
@@ -356,6 +465,19 @@ function AppShell() {
       <MiniPlayer />
       {(activeTab !== 'mushaf' || mushafControlsVisible) && (
         <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
+      )}
+
+      {!onboardingDone && (
+        <OnboardingWizard
+          reciters={reciters}
+          initialReciterId={settings.defaultReciterId}
+          initialTheme={settings.theme}
+          initialDailyGoal={khatma.dailyGoalPages}
+          initialReminderTime={khatma.reminderTime}
+          initialReminderEnabled={khatma.reminderEnabled}
+          onDone={handleOnboardingDone}
+          onSkip={finishOnboarding}
+        />
       )}
     </div>
   );
