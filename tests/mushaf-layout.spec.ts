@@ -20,55 +20,59 @@ describe('mushafLayout - calculateMushafScale', () => {
     expect(MUSHAF_PAGE_ASPECT_RATIO).toBeCloseTo(510.236 / 729.448, 5);
   });
 
-  describe('calculates uniform contain scale across different screen form factors', () => {
-    it('handles tall screens (e.g. mobile 390x844) with fit-width', () => {
+  describe('calculates uniform cover scale across different screen form factors', () => {
+    it('handles tall screens (e.g. mobile 390x844) with fit-height', () => {
       const viewport = { width: 390, height: 844 };
       const res = calculateMushafScale(viewport);
 
       const expectedScaleX = 390 / MUSHAF_PAGE_WIDTH;
       const expectedScaleY = 844 / MUSHAF_PAGE_HEIGHT;
-      const expectedScale = Math.min(expectedScaleX, expectedScaleY);
+      const expectedScale = Math.max(expectedScaleX, expectedScaleY);
 
       expect(res.scale).toBeCloseTo(expectedScale, 5);
-      // For tall screens, width scale is smaller so page fits width exactly without side clipping
-      expect(res.scaledWidth).toBeCloseTo(390, 2);
-      expect(res.scaledHeight).toBeLessThanOrEqual(viewport.height);
-      expect(res.offsetX).toBeCloseTo(0, 2);
-      expect(res.offsetY).toBeGreaterThanOrEqual(0); // Symmetrical vertical centering margin
+      // For tall screens, height scale is larger so the page covers the full
+      // height edge to edge (item 22: no smaller centered card); excess width
+      // is cropped symmetrically and reachable by horizontal pan
+      expect(res.scaledHeight).toBeCloseTo(844, 2);
+      expect(res.scaledWidth).toBeGreaterThanOrEqual(viewport.width);
+      expect(res.offsetY).toBeCloseTo(0, 2);
+      expect(res.offsetX).toBeLessThanOrEqual(0); // Symmetrical horizontal crop
     });
 
-    it('handles wide screens (e.g. tablet landscape 1280x800) with fit-height', () => {
+    it('handles wide screens (e.g. tablet landscape 1280x800) with fit-width', () => {
       const viewport = { width: 1280, height: 800 };
       const res = calculateMushafScale(viewport);
 
       const expectedScaleX = 1280 / MUSHAF_PAGE_WIDTH;
       const expectedScaleY = 800 / MUSHAF_PAGE_HEIGHT;
-      const expectedScale = Math.min(expectedScaleX, expectedScaleY);
+      const expectedScale = Math.max(expectedScaleX, expectedScaleY);
 
       expect(res.scale).toBeCloseTo(expectedScale, 5);
-      // For wide screens, height scale is smaller so page fits height exactly without top/bottom clipping
-      expect(res.scaledHeight).toBeCloseTo(800, 2);
-      expect(res.scaledWidth).toBeLessThanOrEqual(viewport.width);
-      expect(res.offsetY).toBeCloseTo(0, 2);
-      expect(res.offsetX).toBeGreaterThanOrEqual(0); // Symmetrical horizontal centering margin
+      // For wide screens, width scale is larger so the page covers the full
+      // width edge to edge; excess height is cropped symmetrically and
+      // reachable by vertical pan
+      expect(res.scaledWidth).toBeCloseTo(1280, 2);
+      expect(res.scaledHeight).toBeGreaterThanOrEqual(viewport.height);
+      expect(res.offsetX).toBeCloseTo(0, 2);
+      expect(res.offsetY).toBeLessThanOrEqual(0); // Symmetrical vertical crop
     });
 
-    it('handles square-ish screens (e.g. foldable/square 600x600) with fit-height', () => {
+    it('handles square-ish screens (e.g. foldable/square 600x600) with fit-width', () => {
       const viewport = { width: 600, height: 600 };
       const res = calculateMushafScale(viewport);
 
       const scaleX = 600 / MUSHAF_PAGE_WIDTH; // ~1.176
       const scaleY = 600 / MUSHAF_PAGE_HEIGHT; // ~0.822
       expect(scaleX).toBeGreaterThan(scaleY);
-      expect(res.scale).toBeCloseTo(scaleY, 5);
-      expect(res.scaledHeight).toBeCloseTo(600, 2);
-      expect(res.scaledWidth).toBeLessThanOrEqual(600);
-      expect(res.offsetY).toBeCloseTo(0, 2);
-      expect(res.offsetX).toBeGreaterThanOrEqual(0);
+      expect(res.scale).toBeCloseTo(scaleX, 5);
+      expect(res.scaledWidth).toBeCloseTo(600, 2);
+      expect(res.scaledHeight).toBeGreaterThanOrEqual(600);
+      expect(res.offsetX).toBeCloseTo(0, 2);
+      expect(res.offsetY).toBeLessThanOrEqual(0);
     });
   });
 
-  describe('preserves aspect ratio without distortion and fits inside viewport completely', () => {
+  describe('preserves aspect ratio without distortion and covers the viewport completely', () => {
     const viewports = [
       { name: 'phone portrait', width: 360, height: 800 },
       { name: 'phone tall', width: 412, height: 915 },
@@ -78,20 +82,26 @@ describe('mushafLayout - calculateMushafScale', () => {
     ];
 
     viewports.forEach(({ name, width, height }) => {
-      it(`fits within viewport and preserves aspect ratio on ${name} (${width}x${height})`, () => {
+      it(`covers the viewport edge to edge and preserves aspect ratio on ${name} (${width}x${height})`, () => {
         const res = calculateMushafScale({ width, height });
 
-        // Fits inside viewport completely without clipping
-        expect(res.scaledWidth).toBeLessThanOrEqual(width + 0.001);
-        expect(res.scaledHeight).toBeLessThanOrEqual(height + 0.001);
+        // Covers the viewport completely in both dimensions (item 22:
+        // full-screen on open, no smaller centered card)
+        expect(res.scaledWidth).toBeGreaterThanOrEqual(width - 0.001);
+        expect(res.scaledHeight).toBeGreaterThanOrEqual(height - 0.001);
+
+        // At least one dimension fits exactly (the binding dimension)
+        const fitsWidth = Math.abs(res.scaledWidth - width) < 0.01;
+        const fitsHeight = Math.abs(res.scaledHeight - height) < 0.01;
+        expect(fitsWidth || fitsHeight).toBe(true);
 
         // Aspect ratio is strictly preserved (no distortion)
         const computedRatio = res.scaledWidth / res.scaledHeight;
         expect(computedRatio).toBeCloseTo(MUSHAF_PAGE_ASPECT_RATIO, 4);
 
-        // Entire page is visible inside screen (no negative offsets)
-        expect(res.offsetX).toBeGreaterThanOrEqual(-0.001);
-        expect(res.offsetY).toBeGreaterThanOrEqual(-0.001);
+        // Excess is cropped symmetrically (offsets are zero or negative, never positive margins)
+        expect(res.offsetX).toBeLessThanOrEqual(0.001);
+        expect(res.offsetY).toBeLessThanOrEqual(0.001);
       });
     });
   });
