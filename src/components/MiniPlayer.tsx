@@ -79,6 +79,9 @@ export function MiniPlayer() {
             </div>
             <p className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
               {error ? error : activeTrack.reciterName}
+              {!error && activeTrack.isSample && activeTrack.sampleFallback
+                ? ' · عينة بديلة — لا تتوفر عينة للقارئ المختار'
+                : ''}
               {hasQueue && !error ? ` · ${toArabicDigits(queueIndex + 1)} / ${toArabicDigits(queue.length)}` : ''}
             </p>
           </div>
