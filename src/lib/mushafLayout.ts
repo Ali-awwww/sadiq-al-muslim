@@ -448,3 +448,96 @@ export function computeAyahHighlightRect(
   return null;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* إضافات v1.4.15 — دوال جديدة بالكامل؛ calculateMushafScale أعلاه    */
+/* لم تُمسّ (البند 22: مقياس cover للصفحة الواحدة مقدّس).              */
+/* ------------------------------------------------------------------ */
+
+/** نطاق تكبير الصفحة المعتمد في الواجهة (60..130٪). */
+export const PAGE_ZOOM_MIN = 60;
+export const PAGE_ZOOM_MAX = 130;
+
+/**
+ * يقيد تكبيراً مقروءاً من التخزين (N2): قيمة مخزنة 200٪ مثلاً
+ * كانت تُمرَّر بلا قيد فتكبّر الخط إلى 52px. أي قيمة غير رقمية
+ * أو خارج النطاق تعود إلى 100.
+ */
+export function clampPageZoom(value: unknown): number {
+  // قيمة مفقودة (null/undefined/'') تعني «لا تخزين» → الافتراضي 100،
+  // لا 60 (Number(null) يساوي 0 فكان يُقيَّد خطأً إلى الحد الأدنى).
+  if (value === null || value === undefined || value === '') return 100;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return 100;
+  return Math.round(Math.max(PAGE_ZOOM_MIN, Math.min(PAGE_ZOOM_MAX, n)));
+}
+
+/**
+ * تكبير القرص (184): من مسافة الإصبعين الابتدائية والحالية وتكبير
+ * البداية، يُحسب التكبير الجديد مقيداً 60..130٪. نسبة لا نهائية
+ * أو صفرية تعيد تكبير البداية.
+ */
+export function computePinchZoom(
+  startDistancePx: number,
+  currentDistancePx: number,
+  startZoom: number
+): number {
+  if (!Number.isFinite(startDistancePx) || startDistancePx <= 0) {
+    return clampPageZoom(startZoom);
+  }
+  if (!Number.isFinite(currentDistancePx) || currentDistancePx <= 0) {
+    return clampPageZoom(startZoom);
+  }
+  return clampPageZoom((startZoom * currentDistancePx) / startDistancePx);
+}
+
+/**
+ * مقياس العرض المزدوج (183): صفحتان جنباً إلى جنب — احتواء
+ * (Math.min) لا cover، لأن cover لصفحتين سيقصّ الحواف الداخلية.
+ * دالة جديدة مستقلة؛ لا علاقة لها بمقياس الصفحة الواحدة.
+ */
+export function calculateSpreadScale(
+  viewport: Dimensions,
+  page: Dimensions = { width: MUSHAF_PAGE_WIDTH, height: MUSHAF_PAGE_HEIGHT }
+): MushafLayoutResult {
+  const safeViewportWidth = Math.max(1, viewport.width);
+  const safeViewportHeight = Math.max(1, viewport.height);
+  const safePageWidth = Math.max(1, page.width);
+  const safePageHeight = Math.max(1, page.height);
+
+  const scale = Math.min(
+    safeViewportWidth / (2 * safePageWidth),
+    safeViewportHeight / safePageHeight
+  );
+  const scaledWidth = safePageWidth * scale;
+  const scaledHeight = safePageHeight * scale;
+  const offsetX = (safeViewportWidth - 2 * scaledWidth) / 2;
+  const offsetY = (safeViewportHeight - scaledHeight) / 2;
+
+  return { scale, scaledWidth, scaledHeight, offsetX, offsetY };
+}
+
+export interface SpreadPair {
+  /** الصفحة اليمنى (الأسبق في القراءة — رقم أقل)، أو null إن لم توجد. */
+  right: number | null;
+  /** الصفحة اليسرى (التالية)، أو null إن كانت الصفحة منفردة. */
+  left: number | null;
+}
+
+/**
+ * إقران صفحتي العرض المزدوج (183، RTL): الصفحة 1 منفردة كفاتحة،
+ * ثم الأزواج (2،3)، (4،5)… — اليمنى هي الأسبق (رقم أقل).
+ * الإقران ضد مصحف ورقي معلَّق على علي (لم يُؤكَّد بعد) — لا يُخمَّن.
+ */
+export function getSpreadPair(page: number): SpreadPair {
+  const p = Math.floor(page);
+  if (!Number.isFinite(p) || p < 1) return { right: null, left: null };
+  if (p > 604) return { right: 604, left: null };
+  if (p === 1) return { right: 1, left: null };
+  if (p % 2 === 0) {
+    // صفحة زوجية: هي اليمنى، والتالية يسرى (ما لم تكن الأخيرة).
+    return { right: p, left: p + 1 <= 604 ? p + 1 : null };
+  }
+  // صفحة فردية > 1: السابقة يمنى، وهي يسرى.
+  return { right: p - 1, left: p };
+}
