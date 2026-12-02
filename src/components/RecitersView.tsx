@@ -60,6 +60,7 @@ export function RecitersView({
     done: number;
     total: number;
   }>({ active: false, done: 0, total: 0 });
+  const [albumDownloadError, setAlbumDownloadError] = useState<string | null>(null);
   const cancelAlbumDownloadRef = useRef(false);
 
   const [durationsMap, setDurationsMap] = useState<Record<string, number>>({});
@@ -216,15 +217,19 @@ export function RecitersView({
 
     abortControllerRef.current = new AbortController();
     cancelAlbumDownloadRef.current = false;
+    setAlbumDownloadError(null);
     setAlbumDownloadState({ active: true, done: 0, total: targets.length });
     setCurrentDownloadSurah('');
 
     let done = 0;
+    let failedSurah: string | null = null;
+    let currentSurahName = '';
     try {
       for (const s of targets) {
         if (cancelAlbumDownloadRef.current || abortControllerRef.current.signal.aborted) {
           break;
         }
+        currentSurahName = s.name;
         setCurrentDownloadSurah(s.name);
         const url = getSurahAudioUrl(activeMoshaf, s.number);
         if (!cachedUrls[url]) {
@@ -241,9 +246,13 @@ export function RecitersView({
         done += 1;
         setAlbumDownloadState({ active: true, done, total: targets.length });
       }
-    } catch (err: any) {
-      if (err?.name !== 'AbortError') {
-        console.error('Download error:', err);
+    } catch (err: unknown) {
+      if ((err as { name?: string } | null)?.name !== 'AbortError') {
+        // توقف التنزيل في المنتصف: أظهر للمستخدم ما تم وما فشل بدل الفشل الصامت
+        failedSurah = currentSurahName || null;
+        setAlbumDownloadError(
+          `تعذّر إكمال تنزيل الألبوم — تم تنزيل ${toArabicDigits(done)} من ${toArabicDigits(targets.length)} سورة${failedSurah ? ` (توقّف عند سورة ${failedSurah})` : ''}، أعد المحاولة.`
+        );
       }
     } finally {
       abortControllerRef.current = null;
@@ -364,6 +373,12 @@ export function RecitersView({
             </button>
           )}
         </div>
+
+        {albumDownloadError && (
+          <p className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+            {albumDownloadError}
+          </p>
+        )}
 
         {/* Search & Juz Filter */}
         <div className="mb-4 flex flex-col sm:flex-row gap-2.5">

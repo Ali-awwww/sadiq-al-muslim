@@ -1,9 +1,6 @@
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  EyeOff,
   Loader2,
   RotateCcw,
   Volume2,
@@ -18,7 +15,7 @@ import {
 } from '../lib/api';
 import { stripLeadingBasmala, toArabicDigits } from '../lib/arabic';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
-import type { MemoStats, QuranMeta, SurahData } from '../types/quran';
+import type { QuranMeta, SurahData } from '../types/quran';
 import { TajweedLegend, TajweedText } from './TajweedText';
 
 interface UnderstandingViewProps {
@@ -26,20 +23,14 @@ interface UnderstandingViewProps {
   initialSurah: number;
   initialAyah: number;
   isDark: boolean;
-  memoStats: MemoStats;
-  onUpdateMemoStats: (updater: (prev: MemoStats) => MemoStats) => void;
 }
 
-type SubMode = 'tafsir' | 'tajweed' | 'memorization';
-type MemoMode = 'hide' | 'selftest';
-
+type SubMode = 'tafsir' | 'tajweed';
 export function UnderstandingView({
   meta,
   initialSurah,
   initialAyah,
   isDark,
-  memoStats,
-  onUpdateMemoStats,
 }: UnderstandingViewProps) {
   const { playAyahSample } = useAudio();
 
@@ -63,13 +54,6 @@ export function UnderstandingView({
 
   // Tajweed state
   const [tajweedActive, setTajweedActive] = useState(true);
-
-  // Memorization state
-  const [memoMode, setMemoMode] = useState<MemoMode>('hide');
-  const [rangeStart, setRangeStart] = useState(1);
-  const [rangeEnd, setRangeEnd] = useState(10);
-  const [revealedAyahs, setRevealedAyahs] = useState<Record<number, boolean>>({});
-  const [testedResult, setTestedResult] = useState<Record<number, 'correct' | 'retry'>>({});
 
   useEffect(() => {
     if (initialSurah) {
@@ -98,10 +82,6 @@ export function UnderstandingView({
 
   useEffect(() => {
     void loadSurah(selectedSurah);
-    setRevealedAyahs({});
-    setTestedResult({});
-    setRangeStart(1);
-    setRangeEnd(10);
   }, [selectedSurah, loadSurah]);
 
   const loadCurrentTafsir = useCallback(
@@ -160,50 +140,22 @@ export function UnderstandingView({
   const currentEditionDef = TAFSIR_EDITIONS.find((e) => e.id === tafsirEdition);
   const currentEditionLabel = currentEditionDef?.label ?? tafsirContent?.editionName ?? 'تفسير ابن كثير';
 
-  const memoAyahs = useMemo(() => {
-    if (!uthmaniData) return [];
-    const start = Math.max(1, Math.min(rangeStart, uthmaniData.numberOfAyahs));
-    const end = Math.max(start, Math.min(rangeEnd, uthmaniData.numberOfAyahs));
-    return uthmaniData.ayahs.filter(
-      (a) => a.numberInSurah >= start && a.numberInSurah <= end
-    );
-  }, [uthmaniData, rangeStart, rangeEnd]);
-
-  const totalAttempts = memoStats.correctCount + memoStats.retryCount;
-  const accuracyPct =
-    totalAttempts > 0 ? Math.round((memoStats.correctCount / totalAttempts) * 100) : 0;
-
-  const handleMarkTestResult = (ayahNum: number, outcome: 'correct' | 'retry') => {
-    if (testedResult[ayahNum]) return;
-    setTestedResult((prev) => ({ ...prev, [ayahNum]: outcome }));
-    onUpdateMemoStats((prev) => ({
-      ...prev,
-      correctCount: prev.correctCount + (outcome === 'correct' ? 1 : 0),
-      retryCount: prev.retryCount + (outcome === 'retry' ? 1 : 0),
-      sessionsCompleted:
-        Object.keys(testedResult).length === 0
-          ? prev.sessionsCompleted + 1
-          : prev.sessionsCompleted,
-    }));
-  };
-
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 pt-5 pb-8">
       <header className="mb-5 border-b border-neutral-200 dark:border-neutral-800 pb-4">
         <h1 className="text-xl sm:text-2xl font-bold text-black dark:text-white">
-          التفسير والحفظ
+          التفسير
         </h1>
         <p className="mt-1 text-xs sm:text-sm text-neutral-500 dark:text-neutral-400">
-          التفسير، التلوين التقريبي للتجويد، وأدوات الحفظ والاختبار الذاتي
+          التفسير والتلوين التقريبي للتجويد
         </p>
 
         {/* Sub-mode Segmented Control */}
-        <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
+        <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
           {(
             [
               { id: 'tafsir', label: 'التفسير' },
               { id: 'tajweed', label: 'التجويد' },
-              { id: 'memorization', label: 'الحفظ والاختبار' },
             ] as const
           ).map((tab) => (
             <button
@@ -222,7 +174,7 @@ export function UnderstandingView({
         </div>
       </header>
 
-      {/* Surah Selector shared across all 3 sub-modes */}
+      {/* Surah Selector shared across both sub-modes */}
       <div className="mb-5 flex flex-col sm:flex-row gap-3">
         <div className="flex-1">
           <label
@@ -427,7 +379,7 @@ export function UnderstandingView({
             </button>
           </div>
         </div>
-      ) : subMode === 'tajweed' ? (
+      ) : (
         /* TAJWEED VIEW */
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
@@ -482,251 +434,6 @@ export function UnderstandingView({
                 </p>
               )}
             </div>
-          </div>
-        </div>
-      ) : (
-        /* MEMORIZATION & SELF-TEST VIEW */
-        <div className="space-y-4">
-          {/* Stats Summary */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-3.5 text-center">
-              <div className="text-lg font-bold tabular-nums text-black dark:text-white">
-                {toArabicDigits(memoStats.correctCount)}
-              </div>
-              <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                إجابات صحيحة
-              </div>
-            </div>
-            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-3.5 text-center">
-              <div className="text-lg font-bold tabular-nums text-black dark:text-white">
-                {toArabicDigits(memoStats.retryCount)}
-              </div>
-              <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                بحاجة لمراجعة
-              </div>
-            </div>
-            <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-3.5 text-center">
-              <div className="text-lg font-bold tabular-nums text-black dark:text-white">
-                {toArabicDigits(accuracyPct)}%
-              </div>
-              <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                دقة الحفظ
-              </div>
-            </div>
-          </div>
-
-          {/* Mode & Ayah Range Controls */}
-          <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMemoMode('hide');
-                  setRevealedAyahs({});
-                }}
-                className={`min-h-[42px] rounded-xl text-xs font-bold transition-colors ${
-                  memoMode === 'hide'
-                    ? 'bg-black text-white dark:bg-white dark:text-black'
-                    : 'border border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300'
-                }`}
-              >
-                إخفاء الآيات (اضغط للكشف)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMemoMode('selftest');
-                  setRevealedAyahs({});
-                  setTestedResult({});
-                }}
-                className={`min-h-[42px] rounded-xl text-xs font-bold transition-colors ${
-                  memoMode === 'selftest'
-                    ? 'bg-black text-white dark:bg-white dark:text-black'
-                    : 'border border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300'
-                }`}
-              >
-                اختبار الحفظ (بداية الآية فقط)
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-neutral-500 dark:text-neutral-400">من آية</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={totalAyahsInSurah}
-                  value={rangeStart}
-                  onChange={(e) => setRangeStart(Math.max(1, Number(e.target.value)))}
-                  className="w-16 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-center font-bold tabular-nums dark:border-neutral-700 dark:bg-black"
-                />
-                <span className="text-neutral-500 dark:text-neutral-400">إلى</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={totalAyahsInSurah}
-                  value={rangeEnd}
-                  onChange={(e) =>
-                    setRangeEnd(Math.min(totalAyahsInSurah, Math.max(1, Number(e.target.value))))
-                  }
-                  className="w-16 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-center font-bold tabular-nums dark:border-neutral-700 dark:bg-black"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const all: Record<number, boolean> = {};
-                    memoAyahs.forEach((a) => {
-                      all[a.numberInSurah] = true;
-                    });
-                    setRevealedAyahs(all);
-                  }}
-                  className="rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold dark:border-neutral-800"
-                >
-                  إظهار الكل
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRevealedAyahs({});
-                    setTestedResult({});
-                  }}
-                  className="rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold dark:border-neutral-800"
-                >
-                  إخفاء الكل
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Ayah Memorization Cards */}
-          <div className="space-y-3">
-            {memoAyahs.map((ayah) => {
-              const cleanText = stripLeadingBasmala(
-                ayah.text,
-                selectedSurah,
-                ayah.numberInSurah
-              );
-              const isRevealed = Boolean(revealedAyahs[ayah.numberInSurah]);
-              const words = cleanText.trim().split(/\s+/);
-              const hintWords = words.slice(0, Math.min(3, words.length)).join(' ');
-              const outcome = testedResult[ayah.numberInSurah];
-
-              return (
-                <div
-                  key={ayah.number}
-                  className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-black p-4 sm:p-5"
-                >
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
-                      الآية {toArabicDigits(ayah.numberInSurah)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRevealedAyahs((prev) => ({
-                          ...prev,
-                          [ayah.numberInSurah]: !prev[ayah.numberInSurah],
-                        }))
-                      }
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-neutral-200 px-3 text-xs font-semibold text-black dark:border-neutral-800 dark:text-white"
-                    >
-                      {isRevealed ? (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" />
-                          <span>إخفاء</span>
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>كشف الآية</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {memoMode === 'hide' ? (
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() =>
-                        setRevealedAyahs((prev) => ({
-                          ...prev,
-                          [ayah.numberInSurah]: !prev[ayah.numberInSurah],
-                        }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setRevealedAyahs((prev) => ({
-                            ...prev,
-                            [ayah.numberInSurah]: !prev[ayah.numberInSurah],
-                          }));
-                        }
-                      }}
-                      className="cursor-pointer rounded-xl p-2 transition-all"
-                    >
-                      <p
-                        className={`font-quran text-2xl leading-[2.2] text-black dark:text-white transition-all ${
-                          isRevealed ? 'blur-none opacity-100' : 'blur-md opacity-30 select-none'
-                        }`}
-                      >
-                        {cleanText}
-                      </p>
-                      {!isRevealed && (
-                        <p className="mt-1 text-center text-[11px] text-neutral-500 dark:text-neutral-400">
-                          اضغط لكشف الآية
-                        </p>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <p className="font-quran text-2xl leading-[2.2] text-black dark:text-white">
-                        {isRevealed ? cleanText : `${hintWords} ...`}
-                      </p>
-
-                      {isRevealed && (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            disabled={Boolean(outcome)}
-                            onClick={() =>
-                              handleMarkTestResult(ayah.numberInSurah, 'correct')
-                            }
-                            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-4 text-xs font-bold transition-colors ${
-                              outcome === 'correct'
-                                ? 'bg-black text-white dark:bg-white dark:text-black'
-                                : 'border border-neutral-300 text-black hover:bg-neutral-50 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-950'
-                            } disabled:opacity-70`}
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            <span>أحسنت (صحيح)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={Boolean(outcome)}
-                            onClick={() =>
-                              handleMarkTestResult(ayah.numberInSurah, 'retry')
-                            }
-                            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-4 text-xs font-bold transition-colors ${
-                              outcome === 'retry'
-                                ? 'bg-neutral-800 text-white dark:bg-neutral-200 dark:text-black'
-                                : 'border border-neutral-300 text-black hover:bg-neutral-50 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-950'
-                            } disabled:opacity-70`}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>أعد المحاولة</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
           </div>
         </div>
       )}

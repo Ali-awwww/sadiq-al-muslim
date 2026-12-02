@@ -10,6 +10,11 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { fetchAyahByNumber } from '../lib/api';
 import {
+  isNativePlatform,
+  sendTestWirdNotification,
+  syncWirdReminder,
+} from '../lib/nativeReminders';
+import {
   getDeterministicAyahOfDayNumber,
   getTodayDateString,
   stripLeadingBasmala,
@@ -39,6 +44,7 @@ export function KhatmaView({
   const [sharing, setSharing] = useState(false);
 
   const [notifStatus, setNotifStatus] = useState<string>(() => {
+    if (isNativePlatform()) return 'native';
     if (typeof Notification === 'undefined') return 'unsupported';
     return Notification.permission;
   });
@@ -115,7 +121,21 @@ export function KhatmaView({
     setReminderNotice(null);
     if (khatma.reminderEnabled) {
       onUpdateKhatma((prev) => ({ ...prev, reminderEnabled: false }));
+      await syncWirdReminder(false, khatma.reminderTime);
       setReminderNotice('تم إيقاف تذكير الورد اليومي.');
+      return;
+    }
+
+    // على أندرويد: إشعارات النظام عبر الإضافة الأصلية (Web Notifications
+    // غير مدعومة في WebView أصلاً)، وتُجدوَل فوراً في وقتها اليومي.
+    if (isNativePlatform()) {
+      const ok = await syncWirdReminder(true, khatma.reminderTime);
+      if (ok) {
+        onUpdateKhatma((prev) => ({ ...prev, reminderEnabled: true }));
+        setReminderNotice('تم تفعيل التذكير اليومي بنجاح!');
+      } else {
+        setReminderNotice('تعذّر تفعيل التذكير — تأكد من السماح بإذن الإشعارات من إعدادات التطبيق.');
+      }
       return;
     }
 
@@ -145,7 +165,16 @@ export function KhatmaView({
     }
   };
 
-  const handleSendTestNotification = () => {
+  const handleSendTestNotification = async () => {
+    if (isNativePlatform()) {
+      const ok = await sendTestWirdNotification();
+      setReminderNotice(
+        ok
+          ? 'سيصلك إشعار تجريبي خلال ثوانٍ.'
+          : 'تعذّر إرسال الإشعار التجريبي — تأكد من إذن الإشعارات.'
+      );
+      return;
+    }
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       setReminderNotice('الإذن غير ممنوح لإرسال الإشعارات.');
       return;
@@ -406,9 +435,13 @@ export function KhatmaView({
               <div className="text-xs text-neutral-500 dark:text-neutral-400">
                 {notifStatus === 'unsupported'
                   ? 'إشعارات المتصفح غير مدعومة هنا'
-                  : khatma.reminderEnabled
-                    ? 'مفعّل بإذن المتصفح'
-                    : 'تفعيل تنبيه يومي للقراءة'}
+                  : notifStatus === 'native'
+                    ? khatma.reminderEnabled
+                      ? 'مفعّل عبر إشعارات أندرويد'
+                      : 'تفعيل تنبيه يومي للقراءة'
+                    : khatma.reminderEnabled
+                      ? 'مفعّل بإذن المتصفح'
+                      : 'تفعيل تنبيه يومي للقراءة'}
               </div>
             </div>
           </div>
@@ -418,9 +451,12 @@ export function KhatmaView({
               type="time"
               aria-label="وقت التذكير"
               value={khatma.reminderTime}
-              onChange={(e) =>
-                onUpdateKhatma((prev) => ({ ...prev, reminderTime: e.target.value }))
-              }
+              onChange={(e) => {
+                const next = e.target.value;
+                onUpdateKhatma((prev) => ({ ...prev, reminderTime: next }));
+                // إعادة جدولة التذكير فوراً بالوقت الجديد إن كان مفعّلاً
+                if (khatma.reminderEnabled) void syncWirdReminder(true, next);
+              }}
               className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
             />
             <button
@@ -434,10 +470,10 @@ export function KhatmaView({
             >
               {khatma.reminderEnabled ? 'إيقاف التذكير' : 'تفعيل التذكير'}
             </button>
-            {khatma.reminderEnabled && notifStatus === 'granted' && (
+            {khatma.reminderEnabled && (notifStatus === 'granted' || notifStatus === 'native') && (
               <button
                 type="button"
-                onClick={handleSendTestNotification}
+                onClick={() => void handleSendTestNotification()}
                 className="min-h-[40px] rounded-xl border border-neutral-200 px-3 text-xs font-semibold dark:border-neutral-800"
               >
                 تجربة الإشعار

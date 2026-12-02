@@ -32,8 +32,29 @@ export interface FetchResult<T> {
   fromCache: boolean;
 }
 
+const FETCH_TIMEOUT_MS = 30000;
+
+/**
+ * fetch بمهلة 30 ثانية (نمط updateCheck.ts) — يرمي خطأ عند انتهاء المهلة
+ * بدل التعليق إلى الأبد على الاتصالات البطيئة.
+ */
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') {
+      throw new Error('انتهت مهلة الاتصال بالخادم (30 ثانية)');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+  const response = await fetchWithTimeout(url);
   if (!response.ok) {
     throw new Error(`فشل الاتصال بالخادم (${response.status})`);
   }
@@ -67,7 +88,7 @@ export async function fetchIbnKathirByAyah(
     return { data: cached, fromCache: true };
   }
 
-  const res = await fetch(`${QURAN_COM_TAFSIR_BASE}/14/by_ayah/${safeSurah}:${safeAyah}`);
+  const res = await fetchWithTimeout(`${QURAN_COM_TAFSIR_BASE}/14/by_ayah/${safeSurah}:${safeAyah}`);
   if (!res.ok) {
     throw new Error(`تعذر تحميل تفسير ابن كثير (${res.status})`);
   }
@@ -227,7 +248,7 @@ export async function searchQuran(query: string): Promise<SearchResponse> {
   }
 
   const encoded = encodeURIComponent(trimmed);
-  const response = await fetch(`${ALQURAN_BASE}/search/${encoded}/all/ar`);
+  const response = await fetchWithTimeout(`${ALQURAN_BASE}/search/${encoded}/all/ar`);
   if (response.status === 404) {
     return { count: 0, matches: [] };
   }
@@ -334,11 +355,27 @@ export function getSurahAudioUrl(moshaf: Moshaf, surahNumber: number): string {
   return `${server}${padded}.mp3`;
 }
 
-export function getAyahSampleAudio(reciterId: number, globalAyahNumber: number): { url: string; reciterName: string } {
-  const info = AYAH_SAMPLE_AUDIO_BASES[reciterId] || DEFAULT_AYAH_SAMPLE_FALLBACK;
+/**
+ * عينة صوتية للآية من cdn.islamic.network.
+ * تتوفر العينات لقارئين فقط (112 المنشاوي، 109 محمد أيوب)؛ لبقية القراء
+ * يُرجَع صوت المنشاوي كبديل مع `isFallback: true` حتى يعرض المشغّل
+ * بصراحة أنها عينة بديلة، بدل إيهام المستخدم بأنه يسمع قارئه المختار.
+ * (تحقّقنا 2026-12-02: معرّفات ياسر الدوسري وفارس عباد وأحمد طالب بن حميد
+ * غير موجودة على cdn.islamic.network — أرجعت 403 — فلا إضافة تافهة لها.)
+ */
+export function getAyahSampleAudio(reciterId: number, globalAyahNumber: number): { url: string; reciterName: string; isFallback: boolean } {
+  const info = AYAH_SAMPLE_AUDIO_BASES[reciterId];
+  if (info) {
+    return {
+      url: `${info.url}/${globalAyahNumber}.mp3`,
+      reciterName: info.name,
+      isFallback: false,
+    };
+  }
   return {
-    url: `${info.url}/${globalAyahNumber}.mp3`,
-    reciterName: info.name,
+    url: `${DEFAULT_AYAH_SAMPLE_FALLBACK.url}/${globalAyahNumber}.mp3`,
+    reciterName: DEFAULT_AYAH_SAMPLE_FALLBACK.name,
+    isFallback: true,
   };
 }
 

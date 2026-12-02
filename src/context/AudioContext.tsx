@@ -23,6 +23,8 @@ export interface AudioTrack {
   ayahNumberInSurah?: number;
   globalAyahNumber?: number;
   isSample?: boolean;
+  /** عينة آية بديلة: لا تتوفر عينة للقارئ المختار، فشُغّلت عينة المنشاوي. */
+  sampleFallback?: boolean;
 }
 
 export interface PlaySurahOptions {
@@ -458,6 +460,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         ayahNumberInSurah: ayah.numberInSurah,
         globalAyahNumber: ayah.number,
         isSample: true,
+        sampleFallback: sample.isFallback,
       };
       await playTrack(track);
     },

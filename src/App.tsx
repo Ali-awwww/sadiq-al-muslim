@@ -10,6 +10,7 @@ import { AudioProvider, useAudio } from './context/AudioContext';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { fetchFiveReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString } from './lib/arabic';
+import { isNativePlatform } from './lib/nativeReminders';
 import { checkUpdateForLaunch, dismissUpdateForToday, getUpdateSummary } from './lib/updateCheck';
 import type { UpdateInfo } from './lib/updateCheck';
 import type {
@@ -18,7 +19,6 @@ import type {
   BookmarkItem,
   KhatmaState,
   LastReadPosition,
-  MemoStats,
   QuranMeta,
   Reciter,
 } from './types/quran';
@@ -37,12 +37,6 @@ const DEFAULT_KHATMA: KhatmaState = {
   pagesReadToday: 0,
   reminderEnabled: false,
   reminderTime: '08:00',
-};
-
-const DEFAULT_MEMO_STATS: MemoStats = {
-  correctCount: 0,
-  retryCount: 0,
-  sessionsCompleted: 0,
 };
 
 function AppShell() {
@@ -67,10 +61,6 @@ function AppShell() {
   const [khatma, setKhatma] = useLocalStorage<KhatmaState>(
     'sadiq_khatma_v1',
     DEFAULT_KHATMA
-  );
-  const [memoStats, setMemoStats] = useLocalStorage<MemoStats>(
-    'sadiq_memo_stats_v1',
-    DEFAULT_MEMO_STATS
   );
 
   const [pageZoom, setPageZoom] = useLocalStorage<number>(
@@ -162,9 +152,12 @@ function AppShell() {
     };
   }, []);
 
-  // Daily Wird Browser Notification Scheduler
+  // Daily Wird Browser Notification Scheduler (web only: on Android the
+  // reminder is scheduled via Capacitor LocalNotifications instead, and
+  // Web Notifications do not exist in the Android WebView at all).
   const lastNotifiedDateRef = useRef<string | null>(null);
   useEffect(() => {
+    if (isNativePlatform()) return;
     if (!khatma.reminderEnabled) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
       return;
@@ -297,8 +290,6 @@ function AppShell() {
           initialSurah={tafsirTarget.surah}
           initialAyah={tafsirTarget.ayah}
           isDark={isDark}
-          memoStats={memoStats}
-          onUpdateMemoStats={setMemoStats}
         />
       )}
 

@@ -8,7 +8,7 @@
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.4.11';
+export const CURRENT_VERSION = '1.4.12';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
@@ -163,7 +163,10 @@ export async function fetchLatestUpdate(): Promise<UpdateInfo | null> {
 }
 
 /**
- * الفحص التلقائي عند فتح التطبيق: مرة واحدة في اليوم كحد أقصى.
+ * الفحص التلقائي عند فتح التطبيق: مرة واحدة في اليوم كحد أقصى
+ * للفحوص الناجحة. يُكتب مفتاح «آخر فحص» بعد نجاح الجلب فقط،
+ * فإذا فشل الجلب (دون إنترنت/بطء) يُعاد الفحص في الفتحة التالية
+ * في اليوم نفسه بدل استهلاك اليوم كاملاً.
  * يرجع معلومات التحديث عند وجود تحديث أحدث لم يُضغط «لا تذكرني اليوم»
  * له اليوم، و null في غير ذلك — دون أن يوقف التطبيق أبداً.
  */
@@ -171,11 +174,12 @@ export async function checkUpdateForLaunch(): Promise<UpdateInfo | null> {
   try {
     const today = getTodayKey();
     if (readStored(LAST_CHECK_KEY) === today) return null;
+    const latest = await fetchLatestRelease();
+    if (!latest) return null;
     writeStored(LAST_CHECK_KEY, today);
-    const update = await fetchLatestUpdate();
-    if (!update) return null;
-    if (isDismissedToday(update.version)) return null;
-    return update;
+    if (!isNewerVersion(latest.version, CURRENT_VERSION)) return null;
+    if (isDismissedToday(latest.version)) return null;
+    return latest;
   } catch {
     return null;
   }

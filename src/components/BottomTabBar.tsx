@@ -9,7 +9,7 @@ interface BottomTabBarProps {
 const TABS: Array<{ id: AppTab; label: string; icon: typeof BookOpen }> = [
   { id: 'mushaf', label: 'المصحف', icon: BookOpen },
   { id: 'reciters', label: 'القرّاء', icon: Headphones },
-  { id: 'understanding', label: 'التفسير والحفظ', icon: Layers },
+  { id: 'understanding', label: 'التفسير', icon: Layers },
   { id: 'khatma', label: 'الختمة', icon: CheckCircle2 },
   { id: 'settings', label: 'الإعدادات', icon: Settings },
 ];
