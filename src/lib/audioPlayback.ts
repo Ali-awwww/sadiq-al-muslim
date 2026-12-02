@@ -80,6 +80,15 @@ export interface RepeatSettings {
 }
 
 /**
+ * هل بيانات التكرار جاهزة؟ عدد آيات السورة > 0 يعني أن التوقيتات أو
+ * الأوزان وصلت. الشرط نفسه الذي يرفضه `setRepeat` بصمت في
+ * AudioContext — الواجهة تشاركه التعريف نفسه بدل تكرار الرقم.
+ */
+export function isRepeatDataReady(ayahCount: number): boolean {
+  return Number.isFinite(ayahCount) && ayahCount >= 1;
+}
+
+/**
  * يطبّع نطاق التكرار: يقيد الآيتين بعدد آيات السورة ويبدلهما إن عُكستا،
  * ويقيد العدد والفاصل ضمن الخيارات المتاحة.
  */

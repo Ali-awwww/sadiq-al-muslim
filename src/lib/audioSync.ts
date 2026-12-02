@@ -33,6 +33,31 @@ export interface SurahWeightEntry {
 
 const memoryTimingsCache = new Map<string, AyahTimingSegment[]>();
 
+const TIMINGS_FETCH_TIMEOUT_MS = 30000;
+
+/** مهلة جلب توقيتات الآيات بالمللي ثانية (30 ثانية، نمط api.ts). */
+export const AYAT_TIMINGS_TIMEOUT_MS = TIMINGS_FETCH_TIMEOUT_MS;
+
+/**
+ * fetch بمهلة 30 ثانية (نمط api.ts / cache.ts) — يرمي خطأ عند انتهاء
+ * المهلة بدل التعليق إلى الأبد على الاتصالات البطيئة؛ المتصل يعامل
+ * المهلة كتوقيتات فارغة فيُطبَّق بديل الأوزان فوراً.
+ */
+async function fetchTimingsWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), TIMINGS_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') {
+      throw new Error('انتهت مهلة الاتصال بالخادم (30 ثانية)');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export function parseTimingPageNumber(pageVal: unknown): number | null {
   if (typeof pageVal === 'number' && Number.isFinite(pageVal)) {
     const n = Math.floor(pageVal);
@@ -100,7 +125,7 @@ export async function fetchSurahAyahTimings(
   }
 
   try {
-    const res = await fetch(
+    const res = await fetchTimingsWithTimeout(
       `${MP3QURAN_AYAT_TIMING_URL}?surah=${safeSurah}&read=${safeMoshafId}`
     );
     if (!res.ok) return [];

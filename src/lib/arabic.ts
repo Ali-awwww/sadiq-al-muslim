@@ -6,6 +6,35 @@ export function toArabicDigits(num: number | string): string {
   return String(num).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)] ?? d);
 }
 
+const LATIN_DIGITS: Record<string, string> = {
+  '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+  '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+  // الأرقام المشرقية الممتدة (الفارسية/الأردية)
+  '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+  '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
+};
+
+/**
+ * يحوّل الأرقام العربية (٠-٩) والمشرقية الممتدة (۰-۹) في نص إلى
+ * أرقام لاتينية (0-9) — لوحة المفاتيح العربية تكتب أرقاماً عربية
+ * افتراضياً، و`Number('١٢')` يساوي NaN فيفشل الإدخال بصمت.
+ * الأحرف الأخرى (بما فيها الفراغات) تُترك كما هي.
+ */
+export function toLatinDigits(input: string): string {
+  return String(input ?? '').replace(/[٠-٩۰-۹]/g, (d) => LATIN_DIGITS[d] ?? d);
+}
+
+/**
+ * يحلّل رقم صفحة مُدخلاً (لاتيني أو عربي) إلى عدد صحيح، أو null
+ * عند أي إدخال غير رقمي. لا يقيد النطاق — المتصل يتحقق من 1..604.
+ */
+export function parsePageNumber(input: string): number | null {
+  const cleaned = toLatinDigits(input).trim();
+  if (cleaned === '') return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? Math.floor(n) : null;
+}
+
 export function padSurahNumber(surahNumber: number): string {
   return String(surahNumber).padStart(3, '0');
 }
