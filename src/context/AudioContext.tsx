@@ -498,7 +498,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         }),
       ]);
 
-          if (playbackTokenRef.current !== token) return;
+      if (playbackTokenRef.current !== token) return;
 
       if (timings.length === 0 && weights.length === 0) {
         // Nothing available to seek by; unmute cleanly
