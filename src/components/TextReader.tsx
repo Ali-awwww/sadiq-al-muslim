@@ -23,8 +23,21 @@ interface TextReaderProps {
   hasActiveAudio: boolean;
   /** Same 60..130 setting as the page zoom; in text mode it scales the font. */
   textSizePercent: number;
+  /** Base font size in px from Settings (`settings.fontSize`, 18..38) —
+   *  the text-mode font is base × zoom%. Defaults to the old 30px base. */
+  baseFontSizePx?: number;
   onVisiblePageChange: (page: number) => void;
   onToggleControls: () => void;
+}
+
+/** Text-mode font size: settings base (px) scaled by the zoom percent. */
+export function computeTextFontSizePx(
+  baseFontSizePx = 30,
+  textSizePercent = 100
+): number {
+  const base = Number.isFinite(baseFontSizePx) ? baseFontSizePx : 30;
+  const pct = Number.isFinite(textSizePercent) ? textSizePercent : 100;
+  return Math.round((base * pct) / 100);
 }
 
 interface VisibleInfo {
@@ -68,6 +81,7 @@ export function TextReader({
   isAudioPlaying,
   hasActiveAudio,
   textSizePercent,
+  baseFontSizePx = 30,
   onVisiblePageChange,
   onToggleControls,
 }: TextReaderProps) {
@@ -264,7 +278,7 @@ export function TextReader({
     onVisiblePageChangeRef.current(page);
   };
 
-  const fontSizePx = Math.round((30 * textSizePercent) / 100);
+  const fontSizePx = computeTextFontSizePx(baseFontSizePx, textSizePercent);
 
   const firstAyah = surahData?.ayahs[0] ?? null;
   const firstAyahDisplay =
