@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -25,8 +25,9 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import shutil
+          # ملاحظة: أُزيلت خريطة src/lib/nativeReminders.ts من هنا في v1.4.13؛
+          # الملف أصبح ملفاً حقيقياً منذ v1.4.12 فكانت الخريطة no-op.
           pairs = {
-              'src/lib/nativeReminders.ts/nativeReminders.ts': 'src/lib/nativeReminders.ts',
               'assets/icon.svg/icon.svg': 'assets/icon.svg',
               'assets/splash.svg/splash.svg': 'assets/splash.svg',
               'public/icon.svg/icon.svg': 'public/icon.svg',
@@ -47,7 +48,7 @@ jobs:
           ls -l capacitor.config.json src/lib/nativeReminders.ts assets/icon.svg assets/splash.svg public/icon.svg
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
 

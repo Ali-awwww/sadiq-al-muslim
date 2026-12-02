@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.12
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.13
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.4.12 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.4.13 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.4.12
+        default: v1.4.13
   push:
     branches: [main]
     paths:
@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Restore misplaced files to their intended paths
         run: |
@@ -77,12 +77,12 @@ jobs:
           ls -l capacitor.config.json src/lib/nativeReminders.ts assets/icon.svg assets/splash.svg public/icon.svg
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -172,37 +172,38 @@ jobs:
           echo "sha256=$CERT_FMT" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: sadiq-al-muslim-v1.4.12-apk
+          name: sadiq-al-muslim-v1.4.13-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.4.12
+      - name: Create GitHub release v1.4.13
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.tag }}
-          name: "صديق المسلم ${{ inputs.tag }}"
-          body: |
-            الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 17).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 18).
 
-            الجديد في هذا الإصدار:
-            - إصلاح تذكير الورد اليومي على أندرويد: كان التذكير لا يُجدوَل أبداً بسبب قراءة مفتاح تخزين لا يُكتَب؛ الآن يقرأ إعداد الختمة الحقيقي ويُجدوَل عبر إشعارات أندرويد المحلية.
-            - حذف تبويب «اختبار الحفظ» وإحصاءاته؛ بقي التفسير والتجويد.
-            - مهلة 30 ثانية لكل جلب محتوى (تفسير، صفحات، بحث) حتى لا يعلق التحميل إلى الأبد على الاتصال البطيء.
-            - فحص التحديث عند الفتح يعيد المحاولة لاحقاً في اليوم نفسه إذا فشل الجلب (كان الفشل يستهلك اليوم كاملاً).
-            - عينة الآية الصوتية: عند اختيار قارئ لا تتوفر له عينة يُعرض بوضوح أنها عينة بديلة بصوت المنشاوي.
-            - تنزيل الألبوم الكامل يعرض الآن رسالة خطأ واضحة عند توقفه في المنتصف بدل الفشل الصامت.
-            - إضافة اختبارات وفحص أنواع إلى سير عمل الإصدار.
+          الجديد في هذا الإصدار:
+          - سرعة تشغيل التلاوة حتى 2x (من 0.5x إلى 2x) من المشغل، محفوظة بين الجلسات.
+          - مؤقت نوم يوقف التلاوة بعد 5 أو 10 أو 15 أو 30 أو 60 دقيقة.
+          - التلاوة تستمر في الخلفية عند تصغير التطبيق أو إطفاء الشاشة.
+          - تكرار آية أو نطاق آيات بعدد مرات (2/3/5/10) وفاصل صمت بين التكرارات — أداة مراجعة بالاستماع.
+          - استئناف القراءة: إعادة فتح سورة تعود إلى آخر صفحة قُرئت فيها، مع شارة «متابعة من حيث توقفت».
+          - رفع زرّي شريط التلاوة إلى حد 44px لهدف اللمس.
+          - إصلاح انحراف ملف القفل (esbuild) فأصبح `npm ci` يعمل من جديد، وترقية إجراءات سير العمل المهملة (setup-java v5 وNode 24).
 
-            - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، وتتبع الختمة.
-            - فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث.
-            - تمييز أصفر شفاف للآية الحالية مباشرة على صفحة المصحف يواكب الصوت وانتقال الصفحات.
-            - قائمة خيارات شبكية مدمجة ومنظمة لشاشات الهواتف.
-            - تذكيرات محلية بإشعارات أندرويد.
-            - مخطط الرابط المخصص: sadiqalmuslim (يفتح التطبيق من زر «افتح التطبيق» في المعرض).
-            - بصمة SHA-256 للشهادة: ${{ steps.verify.outputs.sha256 }}
-          files: android/app/build/outputs/apk/release/app-release.apk
-          draft: false
-          prerelease: false
+          - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، وتتبع الختمة.
+          - فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث.
+          - تمييز أصفر شفاف للآية الحالية مباشرة على صفحة المصحف يواكب الصوت وانتقال الصفحات.
+          - قائمة خيارات شبكية مدمجة ومنظمة لشاشات الهواتف.
+          - تذكيرات محلية بإشعارات أندرويد.
+          - مخطط الرابط المخصص: sadiqalmuslim (يفتح التطبيق من زر «افتح التطبيق» في المعرض).
+          - بصمة SHA-256 للشهادة: ${{ steps.verify.outputs.sha256 }}
+          EOF
+          gh release create "${{ inputs.tag }}" \
+            --title "صديق المسلم ${{ inputs.tag }}" \
+            --notes-file release-notes.md \
+            android/app/build/outputs/apk/release/app-release.apk
