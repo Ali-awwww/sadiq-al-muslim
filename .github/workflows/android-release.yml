@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.11
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.12
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.4.11 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.4.12 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.4.11
+        default: v1.4.12
   push:
     branches: [main]
     paths:
@@ -100,6 +100,12 @@ jobs:
           npm ci || npm install --legacy-peer-deps
           npm install --legacy-peer-deps @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8 @capacitor/local-notifications@^8
 
+      - name: Run unit tests
+        run: npm run test
+
+      - name: Type check
+        run: npm run lint
+
       - name: Build web app
         run: npm run build
 
@@ -168,20 +174,30 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sadiq-al-muslim-v1.4.11-apk
+          name: sadiq-al-muslim-v1.4.12-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.4.11
+      - name: Create GitHub release v1.4.12
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
           name: "صديق المسلم ${{ inputs.tag }}"
           body: |
-            الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 16) — فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث. الحفاظ الكامل على كل مميزات v1.4.8.
+            الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 17).
 
-            - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، حفظ، وتتبع الختمة.
+            الجديد في هذا الإصدار:
+            - إصلاح تذكير الورد اليومي على أندرويد: كان التذكير لا يُجدوَل أبداً بسبب قراءة مفتاح تخزين لا يُكتَب؛ الآن يقرأ إعداد الختمة الحقيقي ويُجدوَل عبر إشعارات أندرويد المحلية.
+            - حذف تبويب «اختبار الحفظ» وإحصاءاته؛ بقي التفسير والتجويد.
+            - مهلة 30 ثانية لكل جلب محتوى (تفسير، صفحات، بحث) حتى لا يعلق التحميل إلى الأبد على الاتصال البطيء.
+            - فحص التحديث عند الفتح يعيد المحاولة لاحقاً في اليوم نفسه إذا فشل الجلب (كان الفشل يستهلك اليوم كاملاً).
+            - عينة الآية الصوتية: عند اختيار قارئ لا تتوفر له عينة يُعرض بوضوح أنها عينة بديلة بصوت المنشاوي.
+            - تنزيل الألبوم الكامل يعرض الآن رسالة خطأ واضحة عند توقفه في المنتصف بدل الفشل الصامت.
+            - إضافة اختبارات وفحص أنواع إلى سير عمل الإصدار.
+
+            - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، وتتبع الختمة.
+            - فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث.
             - تمييز أصفر شفاف للآية الحالية مباشرة على صفحة المصحف يواكب الصوت وانتقال الصفحات.
             - قائمة خيارات شبكية مدمجة ومنظمة لشاشات الهواتف.
             - تذكيرات محلية بإشعارات أندرويد.
