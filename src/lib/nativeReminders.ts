@@ -50,11 +50,49 @@ export function isNativePlatform(): boolean {
 
 const NOTIFICATION_ID = 1;
 const TEST_NOTIFICATION_ID = 2;
+/** معرّف وقت التذكير الثاني (181): 1 للتذكير اليومي، 2 للتجريبي. */
+export const SECOND_REMINDER_NOTIFICATION_ID = 3;
+/** معرّف تذكير الفوات المسائي «لم تقرأ وردك بعد» (181). */
+export const EVENING_NUDGE_NOTIFICATION_ID = 4;
 const STORAGE_KEY = 'sadiq_khatma_v1';
 
 interface KhatmaReminderState {
   reminderEnabled?: boolean;
   reminderTime?: string;
+  reminderEnabled2?: boolean;
+  reminderTime2?: string;
+  eveningNudgeEnabled?: boolean;
+  eveningNudgeTime?: string;
+}
+
+/**
+ * هل يُجدوَل تذكير الفوات المسائي؟ (181، قرار المنسق): «قُرئ الورد»
+ * تعني أي صفحة أُتممت اليوم (pagesReadToday > 0) — لا بلوغ الهدف
+ * كاملاً. إن قُرئت أي صفحة فلا نudge.
+ */
+export function shouldScheduleEveningNudge(pagesReadToday: number): boolean {
+  return !(Number.isFinite(pagesReadToday) && pagesReadToday > 0);
+}
+
+/**
+ * لحظة تذكير الفوات لهذا اليوم (HH:MM): تاريخ اليوم بالوقت
+ * المحدد، أو null إن مرّ الوقت أصلاً (لا جدولة للماضي).
+ */
+export function eveningNudgeDateForToday(
+  time: string,
+  now: Date = new Date()
+): Date | null {
+  const [hour, minute] = time.split(':').map((v) => Number(v) || 0);
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return null;
+  if (!Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+  const at = new Date(now);
+  at.setHours(hour, minute, 0, 0);
+  return at.getTime() > now.getTime() ? at : null;
+}
+
+/** يتحقق من وقت HH:MM صالح. */
+export function isValidTimeHHMM(time: string): boolean {
+  return /^([01]\d|2[0-3]):([0-5]\d)$/.test(time.trim());
 }
 
 export async function syncWirdReminderFromStorage(): Promise<void> {
@@ -66,6 +104,10 @@ export async function syncWirdReminderFromStorage(): Promise<void> {
     const enabled = state.reminderEnabled === true;
     const time = state.reminderTime ?? '08:00';
     await syncWirdReminder(enabled, time);
+    await syncSecondReminder(
+      state.reminderEnabled2 === true,
+      state.reminderTime2 ?? '20:00'
+    );
   } catch {
     // التذكير ميزة إضافية؛ تجاهل الأخطاء حتى لا يمنع تشغيل التطبيق
   }
@@ -128,6 +170,115 @@ export async function sendTestWirdNotification(): Promise<boolean> {
           },
         },
       ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * وقت تذكير ثانٍ (181): نفس نمط التذكير اليومي تماماً، بمعرّف
+ * إشعار مستقل (3) وحقلي إعدادات مستقلين. يُجدوَل يومياً متكرراً
+ * أو يُلغى حسب `enabled`.
+ */
+export async function syncSecondReminder(
+  enabled: boolean,
+  time: string
+): Promise<boolean> {
+  const ln = getLN();
+  if (!ln) return false;
+  try {
+    const pending = await ln.getPending();
+    if (
+      pending.notifications.some(
+        (n: { id: number }) => n.id === SECOND_REMINDER_NOTIFICATION_ID
+      )
+    ) {
+      await ln.cancel({
+        notifications: [{ id: SECOND_REMINDER_NOTIFICATION_ID }],
+      });
+    }
+    if (!enabled) return true;
+    const [hour, minute] = time.split(':').map((v) => Number(v) || 0);
+    const permission = await ln.requestPermissions();
+    if (permission.display !== 'granted') return false;
+    await ln.schedule({
+      notifications: [
+        {
+          id: SECOND_REMINDER_NOTIFICATION_ID,
+          title: 'صديق المسلم',
+          body: 'حان وقت وردك اليومي من القرآن الكريم',
+          schedule: {
+            on: { hour, minute },
+            every: 'day',
+            allowWhileIdle: true,
+          },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * تذكير الفوات المسائي «لم تقرأ وردك بعد» (181): يُجدوَل مرة واحدة
+ * لهذا اليوم فقط عند فتح التطبيق (أو عند التذكير الصباحي)
+ * إن لم تُقرأ أي صفحة اليوم بعد. إن مرّ وقت اليوم أصلاً، أو
+ * قُرئ الورد، لا يُجدوَل شيء.
+ *
+ * حدّ أصيل موثّق: إن لم يُفتح التطبيق إطلاقاً في ذلك اليوم، لا
+ * يُجدوَل التذكير أصلاً — لا آلية داخل التطبيق تستطيع تقييم
+ * الشرط دون تشغيله.
+ */
+export async function scheduleEveningNudge(
+  time: string,
+  pagesReadToday: number,
+  now: Date = new Date()
+): Promise<boolean> {
+  const ln = getLN();
+  if (!ln) return false;
+  if (!shouldScheduleEveningNudge(pagesReadToday)) return true;
+  const at = eveningNudgeDateForToday(time, now);
+  if (!at) return true;
+  try {
+    const pending = await ln.getPending();
+    if (
+      pending.notifications.some(
+        (n: { id: number }) => n.id === EVENING_NUDGE_NOTIFICATION_ID
+      )
+    ) {
+      await ln.cancel({
+        notifications: [{ id: EVENING_NUDGE_NOTIFICATION_ID }],
+      });
+    }
+    const permission = await ln.requestPermissions();
+    if (permission.display !== 'granted') return false;
+    await ln.schedule({
+      notifications: [
+        {
+          id: EVENING_NUDGE_NOTIFICATION_ID,
+          title: 'صديق المسلم — لم تقرأ وردك بعد',
+          body: 'لم تُكمل وردك اليوم بعد — صفحة واحدة تكفي لتبدأ.',
+          schedule: { at, allowWhileIdle: true },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** يلغي تذكير الفوات المسائي — يُستدعى فور إتمام أي صفحة اليوم. */
+export async function cancelEveningNudge(): Promise<boolean> {
+  const ln = getLN();
+  if (!ln) return false;
+  try {
+    await ln.cancel({
+      notifications: [{ id: EVENING_NUDGE_NOTIFICATION_ID }],
     });
     return true;
   } catch {
