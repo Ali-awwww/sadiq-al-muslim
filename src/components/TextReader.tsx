@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, RotateCcw, X } from 'lucide-react';
+import { Image as ImageIcon, Loader2, RotateCcw, X } from 'lucide-react';
 import { fetchIbnKathirByAyah, fetchSurahUthmani } from '../lib/api';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
+import { shareAyahAsImage } from '../lib/shareImage';
 import {
   BASMALA_UTHMANI,
   getRevelationLabel,
@@ -10,6 +11,7 @@ import {
   toArabicDigits,
 } from '../lib/arabic';
 import type { Ayah, QuranMeta, SurahData } from '../types/quran';
+import { TajweedText } from './TajweedText';
 
 interface TextReaderProps {
   surahNumber: number;
@@ -26,6 +28,13 @@ interface TextReaderProps {
   /** Base font size in px from Settings (`settings.fontSize`, 18..38) —
    *  the text-mode font is base × zoom%. Defaults to the old 30px base. */
   baseFontSizePx?: number;
+  /** تلوين التجويد من الإعدادات (156) — يمرّر من App عبر MushafReader. */
+  tajweedEnabled?: boolean;
+  isDark?: boolean;
+  /** تمرير تلقائي صامت بلا صوت (177) — من الإعدادات. */
+  autoScrollEnabled?: boolean;
+  /** سرعة التمرير التلقائي 1..5 — الافتراضي 2. */
+  autoScrollSpeed?: number;
   onVisiblePageChange: (page: number) => void;
   onToggleControls: () => void;
 }
@@ -37,7 +46,9 @@ export function computeTextFontSizePx(
 ): number {
   const base = Number.isFinite(baseFontSizePx) ? baseFontSizePx : 30;
   const pct = Number.isFinite(textSizePercent) ? textSizePercent : 100;
-  return Math.round((base * pct) / 100);
+  // N2: قيد الناتج — تكبير مخزّن بلا قيد (200٪ مثلاً) كان يصنع
+  // خط 52px؛ النطاق السليم 12..64px مهما كانت المدخلات.
+  return Math.max(12, Math.min(64, Math.round((base * pct) / 100)));
 }
 
 interface VisibleInfo {
@@ -82,6 +93,10 @@ export function TextReader({
   hasActiveAudio,
   textSizePercent,
   baseFontSizePx = 30,
+  tajweedEnabled = false,
+  isDark = false,
+  autoScrollEnabled = false,
+  autoScrollSpeed = 2,
   onVisiblePageChange,
   onToggleControls,
 }: TextReaderProps) {
@@ -94,6 +109,11 @@ export function TextReader({
   const [tafsirHtml, setTafsirHtml] = useState<string | null>(null);
   const [tafsirLoading, setTafsirLoading] = useState(false);
   const [tafsirError, setTafsirError] = useState<string | null>(null);
+  // مشاركة آية كصورة من ورقة التفسير (182).
+  const [sharingAyah, setSharingAyah] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  // التمرير التلقائي الصامت (177): يتوقف بلمس المستخدم حتى يستأنفه.
+  const [autoScrollPaused, setAutoScrollPaused] = useState(false);
 
   const selectedAyah =
     surahData?.ayahs.find((a) => a.number === selectedGlobal) ?? null;
@@ -228,6 +248,57 @@ export function TextReader({
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [audioGlobalAyah, isAudioPlaying, surahData]);
 
+  // Silent auto-scroll (177): hands-free reading without audio, at the
+  // speed from Settings. Any touch/wheel by the user pauses it — the
+  // scroll never fights a manual scroll; the resume chip restarts it.
+  // It never runs while audio is playing (the audio follow above owns
+  // the scroll then), and stops at the end of the surah.
+  useEffect(() => {
+    setAutoScrollPaused(false);
+  }, [surahNumber, autoScrollEnabled]);
+
+  useEffect(() => {
+    if (!autoScrollEnabled || autoScrollPaused) return;
+    if (!surahData || loading) return;
+    if (isAudioPlaying) return;
+    const container = scrollRef.current;
+    if (!container) return;
+    const speed = Math.max(1, Math.min(5, Math.floor(autoScrollSpeed) || 2));
+    const id = setInterval(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+      if (atEnd) {
+        setAutoScrollPaused(true);
+        return;
+      }
+      el.scrollTop += speed * 1.5;
+    }, 100);
+    return () => clearInterval(id);
+  }, [autoScrollEnabled, autoScrollPaused, surahData, loading, isAudioPlaying, autoScrollSpeed]);
+
+  const handleShareSelectedAyah = useCallback(async () => {
+    if (!selectedAyah) return;
+    setSharingAyah(true);
+    setShareFeedback(null);
+    try {
+      await shareAyahAsImage({
+        ayahText: getDisplayText(selectedAyah),
+        surahName,
+        ayahNumber: selectedAyah.numberInSurah,
+        darkMode: isDark,
+      });
+      setShareFeedback('تم تجهيز صورة الآية للمشاركة');
+      setTimeout(() => setShareFeedback(null), 3000);
+    } catch {
+      setShareFeedback('تعذّر تصدير ومشاركة صورة الآية');
+      setTimeout(() => setShareFeedback(null), 3000);
+    } finally {
+      setSharingAyah(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAyah, surahName, isDark]);
+
   // Track which ayah sits in the middle band of the viewport so the bottom
   // indicator always shows the page + hizb of the text being read.
   useEffect(() => {
@@ -319,6 +390,12 @@ export function TextReader({
       <div
         ref={scrollRef}
         onClick={handleContainerClick}
+        onPointerDown={() => {
+          if (autoScrollEnabled) setAutoScrollPaused(true);
+        }}
+        onWheel={() => {
+          if (autoScrollEnabled) setAutoScrollPaused(true);
+        }}
         className="h-full w-full overflow-y-auto overscroll-contain"
       >
         {loading && !surahData ? (
@@ -397,6 +474,8 @@ export function TextReader({
                       data-ayah={ayah.number}
                       data-page={ayah.page}
                       data-hizb-quarter={ayah.hizbQuarter ?? ''}
+                      role="button"
+                      aria-label={`الآية ${toArabicDigits(ayah.numberInSurah)} من سورة ${surahName}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedGlobal((prev) =>
@@ -409,7 +488,12 @@ export function TextReader({
                         WebkitBoxDecorationBreak: 'clone',
                       }}
                     >
-                      {displayText}{'\u00A0'}
+                      <TajweedText
+                        text={displayText}
+                        enabled={tajweedEnabled}
+                        isDark={isDark}
+                      />
+                      {'\u00A0'}
                       <span aria-hidden="true" className={AYAH_MARKER_CLASS}>
                         {toArabicDigits(ayah.numberInSurah)}
                       </span>
@@ -474,22 +558,48 @@ export function TextReader({
               تفسير ابن كثير · الآية{' '}
               {toArabicDigits(selectedAyah.numberInSurah)}
             </div>
-            <button
-              type="button"
-              aria-label="إغلاق التفسير"
-              onClick={() => setSelectedGlobal(null)}
-              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-800"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={sharingAyah}
+                onClick={() => void handleShareSelectedAyah()}
+                aria-label="مشاركة الآية كصورة"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-neutral-300 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-200/70 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50"
+              >
+                {sharingAyah ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ImageIcon className="h-4 w-4" />
+                )}
+                <span>مشاركة كصورة</span>
+              </button>
+              <button
+                type="button"
+                aria-label="إغلاق التفسير"
+                onClick={() => setSelectedGlobal(null)}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto px-4 pb-6">
             <p className="font-quran mb-4 text-justify text-[22px] leading-[2.1] text-neutral-900 dark:text-neutral-100">
-              {getDisplayText(selectedAyah)}{'\u00A0'}
+              <TajweedText
+                text={getDisplayText(selectedAyah)}
+                enabled={tajweedEnabled}
+                isDark={isDark}
+              />
+              {'\u00A0'}
               <span aria-hidden="true" className={AYAH_MARKER_CLASS}>
                 {toArabicDigits(selectedAyah.numberInSurah)}
               </span>
             </p>
+            {shareFeedback && (
+              <p className="mb-3 text-xs font-semibold text-black dark:text-white">
+                {shareFeedback}
+              </p>
+            )}
             {tafsirLoading ? (
               <div className="flex flex-col items-center justify-center gap-3 py-10 text-sm text-neutral-600 dark:text-neutral-300">
                 <Loader2 className="h-6 w-6 animate-spin text-black dark:text-white" />
@@ -542,6 +652,29 @@ export function TextReader({
               <span>{hizbLabel(visibleInfo.hizbQuarter)}</span>
             </>
           )}
+        </div>
+      )}
+
+      {/* TalkBack (186): إعلان الآية المُرتَّلة لقارئ الشاشة. */}
+      <div aria-live="polite" className="sr-only">
+        {isAudioPlaying && audioGlobalAyah != null && surahData
+          ? `الآية ${toArabicDigits(
+              surahData.ayahs.find((a) => a.number === audioGlobalAyah)
+                ?.numberInSurah ?? 1
+            )} من سورة ${surahName} تُرتَّل الآن`
+          : ''}
+      </div>
+
+      {/* التمرير التلقائي (177): شريحة استئناف بعد إيقافه بلمس المستخدم. */}
+      {autoScrollEnabled && autoScrollPaused && !selectedAyah && (
+        <div className="absolute bottom-16 left-1/2 z-20 -translate-x-1/2">
+          <button
+            type="button"
+            onClick={() => setAutoScrollPaused(false)}
+            className="min-h-[44px] rounded-full border border-neutral-300/70 bg-white/90 px-4 text-xs font-bold text-neutral-800 shadow-lg backdrop-blur dark:border-neutral-700 dark:bg-black/85 dark:text-neutral-100"
+          >
+            استئناف التمرير التلقائي
+          </button>
         </div>
       )}
     </div>
