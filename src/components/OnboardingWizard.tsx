@@ -1,0 +1,265 @@
+import { useState } from 'react';
+import { Check } from 'lucide-react';
+import {
+  isValidDailyGoal,
+  isValidReminderTime,
+  nextOnboardingStep,
+  type OnboardingStep,
+} from '../lib/onboarding';
+import { toArabicDigits } from '../lib/arabic';
+import type { Reciter, ThemeMode } from '../types/quran';
+
+export interface OnboardingChoices {
+  defaultReciterId: number;
+  theme: ThemeMode;
+  dailyGoalPages: number;
+  reminderEnabled: boolean;
+  reminderTime: string;
+}
+
+interface OnboardingWizardProps {
+  reciters: Reciter[];
+  initialReciterId: number;
+  initialTheme: ThemeMode;
+  initialDailyGoal: number;
+  initialReminderTime: string;
+  initialReminderEnabled: boolean;
+  onDone: (choices: OnboardingChoices) => void;
+  onSkip: () => void;
+}
+
+const STEP_TITLES: Record<OnboardingStep, string> = {
+  reciter: 'اختر قارئك المفضل',
+  theme: 'اختر المظهر',
+  goal: 'حدد وردك اليومي',
+};
+
+/**
+ * معالج الإعداد الأولي (180): 3 خطوات قابلة للتخطي بالكامل،
+ * يُعرض مرة واحدة عند أول فتح. لا يمنع الوصول للقارئ أبداً —
+ * «تخطي» في كل خطوة، وزر «إنهاء» يطبّق الاختيارات.
+ */
+export function OnboardingWizard({
+  reciters,
+  initialReciterId,
+  initialTheme,
+  initialDailyGoal,
+  initialReminderTime,
+  initialReminderEnabled,
+  onDone,
+  onSkip,
+}: OnboardingWizardProps) {
+  const [step, setStep] = useState<OnboardingStep>('reciter');
+  const [reciterId, setReciterId] = useState(initialReciterId);
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  const [dailyGoal, setDailyGoal] = useState(initialDailyGoal);
+  const [reminderEnabled, setReminderEnabled] = useState(initialReminderEnabled);
+  const [reminderTime, setReminderTime] = useState(initialReminderTime);
+
+  const choices: OnboardingChoices = {
+    defaultReciterId: reciterId,
+    theme,
+    dailyGoalPages: isValidDailyGoal(dailyGoal) ? dailyGoal : 4,
+    reminderEnabled,
+    reminderTime: isValidReminderTime(reminderTime) ? reminderTime : '08:00',
+  };
+
+  const goNext = () => {
+    const next = nextOnboardingStep(step);
+    if (next) setStep(next);
+    else onDone(choices);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="الإعداد الأولي"
+    >
+      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="text-base font-bold text-black dark:text-white">
+            أهلاً بك في صديق المسلم
+          </h2>
+          <button
+            type="button"
+            onClick={onSkip}
+            className="min-h-[44px] rounded-xl px-3 text-xs font-bold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+          >
+            تخطي
+          </button>
+        </div>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+          ثلاث خطوات سريعة لتجهيز التطبيق كما تحب — ويمكنك تغيير كل
+          شيء لاحقاً من الإعدادات.
+        </p>
+
+        <div className="mt-4 flex items-center gap-1.5" aria-hidden="true">
+          {(['reciter', 'theme', 'goal'] as const).map((s) => (
+            <span
+              key={s}
+              className={`h-1.5 flex-1 rounded-full ${
+                s === step
+                  ? 'bg-black dark:bg-white'
+                  : 'bg-neutral-200 dark:bg-neutral-800'
+              }`}
+            />
+          ))}
+        </div>
+
+        <h3 className="mt-4 text-sm font-bold text-black dark:text-white">
+          {STEP_TITLES[step]}
+        </h3>
+
+        {step === 'reciter' && (
+          <div className="mt-3 space-y-2">
+            {reciters.length > 0 ? (
+              reciters.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setReciterId(r.id)}
+                  aria-pressed={reciterId === r.id}
+                  className={`flex min-h-[48px] w-full items-center justify-between rounded-xl border px-4 text-sm font-semibold ${
+                    reciterId === r.id
+                      ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-neutral-200 text-black dark:border-neutral-800 dark:text-white'
+                  }`}
+                >
+                  <span>{r.name}</span>
+                  {reciterId === r.id && <Check className="h-4 w-4" />}
+                </button>
+              ))
+            ) : (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                جارٍ تحميل قائمة القراء... يمكنك المتابعة وسيبقى القارئ
+                الافتراضي (المنشاوي).
+              </p>
+            )}
+          </div>
+        )}
+
+        {step === 'theme' && (
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'light', label: 'فاتح' },
+                { id: 'dark', label: 'داكن' },
+                { id: 'system', label: 'النظام' },
+              ] as Array<{ id: ThemeMode; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTheme(opt.id)}
+                aria-pressed={theme === opt.id}
+                className={`min-h-[48px] rounded-xl text-xs font-bold ${
+                  theme === opt.id
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'border border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {step === 'goal' && (
+          <div className="mt-3 space-y-4">
+            <div>
+              <label
+                htmlFor="onboarding-goal"
+                className="mb-1.5 block text-xs font-semibold text-neutral-600 dark:text-neutral-400"
+              >
+                الهدف اليومي (صفحات)
+              </label>
+              <div className="flex items-center gap-2">
+                {[4, 10, 20].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setDailyGoal(preset)}
+                    aria-pressed={dailyGoal === preset}
+                    className={`min-h-[44px] rounded-lg px-4 text-xs font-bold tabular-nums ${
+                      dailyGoal === preset
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'border border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300'
+                    }`}
+                  >
+                    {toArabicDigits(preset)}
+                  </button>
+                ))}
+                <input
+                  id="onboarding-goal"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={dailyGoal}
+                  onChange={(e) =>
+                    setDailyGoal(Math.max(1, Math.min(100, Number(e.target.value) || 1)))
+                  }
+                  className="w-16 min-h-[44px] rounded-lg border border-neutral-200 bg-white px-2 text-center text-xs font-bold tabular-nums dark:border-neutral-800 dark:bg-black"
+                />
+              </div>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={() => setReminderEnabled((v) => !v)}
+                aria-pressed={reminderEnabled}
+                className="flex min-h-[48px] w-full items-center justify-between rounded-xl border border-neutral-200 px-4 text-sm font-semibold dark:border-neutral-800"
+              >
+                <span>تذكير يومي بالورد</span>
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-full border ${
+                    reminderEnabled
+                      ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-neutral-300 dark:border-neutral-700'
+                  }`}
+                >
+                  {reminderEnabled && <Check className="h-3.5 w-3.5" />}
+                </span>
+              </button>
+              {reminderEnabled && (
+                <div className="mt-2 flex items-center gap-2">
+                  <label
+                    htmlFor="onboarding-reminder-time"
+                    className="text-xs text-neutral-600 dark:text-neutral-400"
+                  >
+                    وقت التذكير
+                  </label>
+                  <input
+                    id="onboarding-reminder-time"
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => setReminderTime(e.target.value)}
+                    className="min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-5 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={goNext}
+            className="min-h-[48px] flex-1 rounded-xl bg-black px-4 text-sm font-bold text-white dark:bg-white dark:text-black"
+          >
+            {step === 'goal' ? 'إنهاء' : 'التالي'}
+          </button>
+          <button
+            type="button"
+            onClick={onSkip}
+            className="min-h-[48px] flex-1 rounded-xl border border-neutral-300 px-4 text-sm font-bold text-black dark:border-neutral-700 dark:text-white"
+          >
+            تخطي
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
