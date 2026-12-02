@@ -21,6 +21,13 @@ import {
   type RepeatSettings,
 } from '../lib/audioPlayback';
 import { getCachedAudioObjectUrl } from '../lib/cache';
+import {
+  clearMediaSession,
+  setMediaSessionHandlers,
+  setMediaSessionMetadata,
+  setMediaSessionPlaybackState,
+  updateMediaSessionPosition,
+} from '../lib/mediaSession';
 import type { Ayah, Moshaf, Reciter } from '../types/quran';
 
 export interface AudioTrack {
@@ -811,6 +818,47 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (audio) audio.playbackRate = playbackSpeed;
   }, [playbackSpeed]);
+
+  // تحكم الوسائط النظامي (MediaSession): عنوان السورة والقارئ + أزرار
+  // شاشة القفل/سماعات البلوتوث + حالة التشغيل. بلا مسار نشط يُمسح كل شيء.
+  useEffect(() => {
+    if (!activeTrack) {
+      clearMediaSession();
+      return;
+    }
+    setMediaSessionMetadata({
+      title: activeTrack.surahName,
+      artist: activeTrack.reciterName,
+      album: 'صديق المسلم',
+    });
+    setMediaSessionHandlers({
+      onPlay: () => {
+        audioRef.current?.play().catch(() => {
+          // رفض المتصفح: يبقى الصوت متوقفاً دون خطأ ظاهر.
+        });
+      },
+      onPause: () => {
+        audioRef.current?.pause();
+      },
+      onPreviousTrack: () => playPrev(),
+      onNextTrack: () => playNext(),
+      onSeekTo: (seconds) => seek(seconds),
+    });
+    setMediaSessionPlaybackState(isPlaying ? 'playing' : 'paused');
+    return () => {
+      clearMediaSession();
+    };
+  }, [activeTrack, isPlaying, playNext, playPrev, seek]);
+
+  // شريط موضع الوسائط النظامي (يُخنق داخل mediaSession إلى ≥ ثانية).
+  useEffect(() => {
+    if (!activeTrack || duration <= 0) return;
+    updateMediaSessionPosition({
+      durationSeconds: duration,
+      positionSeconds: currentTime,
+      playbackRate: playbackSpeed,
+    });
+  }, [activeTrack, currentTime, duration, playbackSpeed]);
 
   // عدّاد مؤقت النوم: يحدّث المتبقي المعروض كل ثانية ويوقف التشغيل
   // عند الانتهاء (الفحص الفعلي يتم أيضاً في timeupdate للخلفية).
