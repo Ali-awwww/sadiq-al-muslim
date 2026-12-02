@@ -1,12 +1,14 @@
-import { Gauge, Loader2, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, Timer, X } from 'lucide-react';
+import { Gauge, ListMusic, Loader2, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, Timer, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
 import {
   PLAYBACK_SPEEDS,
   REPEAT_COUNT_OPTIONS,
   REPEAT_GAP_OPTIONS_SECONDS,
+  REPEAT_INFINITE_COUNT,
   SLEEP_TIMER_OPTIONS_MINUTES,
   formatSleepRemaining,
+  isInfiniteRepeat,
   isRepeatDataReady,
 } from '../lib/audioPlayback';
 import { formatAudioTime, toArabicDigits } from '../lib/arabic';
@@ -36,6 +38,10 @@ export function MiniPlayer() {
     sleepTimerEndsAt,
     sleepTimerRemainingMs,
     setSleepTimer,
+    sleepEndOfSurah,
+    setSleepEndOfSurah,
+    repeatQueue,
+    setRepeatQueue,
     repeatSettings,
     repeatPlaysDone,
     setRepeat,
@@ -81,7 +87,7 @@ export function MiniPlayer() {
     setOpenPanel((prev) => (prev === panel ? null : panel));
 
   const chip = (active: boolean) =>
-    `min-h-[36px] rounded-full border px-3 text-xs font-bold transition-colors ${
+    `min-h-[44px] rounded-full border px-3 text-xs font-bold transition-colors ${
       active
         ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
         : 'border-neutral-200 text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900'
@@ -145,8 +151,13 @@ export function MiniPlayer() {
                     repeatSettings.toAyah !== repeatSettings.fromAyah
                       ? `–${toArabicDigits(repeatSettings.toAyah)}`
                       : ''
-                  } (${toArabicDigits(repeatPlaysDone + 1)}/${toArabicDigits(repeatSettings.count)})`
+                  } ${
+                    isInfiniteRepeat(repeatSettings.count)
+                      ? '(مستمر ∞)'
+                      : `(${toArabicDigits(repeatPlaysDone + 1)}/${toArabicDigits(repeatSettings.count)})`
+                  }`
                 : ''}
+              {!error && sleepEndOfSurah ? ' · إيقاف عند نهاية السورة' : ''}
               {!error && sleepActive
                 ? ` · ${formatSleepRemaining(sleepTimerRemainingMs)}`
                 : ''}
@@ -197,11 +208,28 @@ export function MiniPlayer() {
               <button
                 type="button"
                 onClick={playNext}
-                disabled={queueIndex >= queue.length - 1}
+                disabled={queueIndex >= queue.length - 1 && !repeatQueue}
                 aria-label="السورة التالية"
                 className="flex h-10 w-10 items-center justify-center rounded-full text-black disabled:opacity-30 dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-900"
               >
                 <SkipBack className="h-4 w-4" />
+              </button>
+            )}
+
+            {hasQueue && (
+              <button
+                type="button"
+                onClick={() => setRepeatQueue(!repeatQueue)}
+                aria-label="تكرار القائمة كلها"
+                aria-pressed={repeatQueue}
+                title="تكرار القائمة كلها"
+                className={`flex h-10 w-10 items-center justify-center rounded-full ${
+                  repeatQueue
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'text-black hover:bg-neutral-100 dark:text-white dark:hover:bg-neutral-900'
+                }`}
+              >
+                <ListMusic className="h-4 w-4" />
               </button>
             )}
 
@@ -226,7 +254,7 @@ export function MiniPlayer() {
               aria-label="مؤقت النوم"
               aria-expanded={openPanel === 'sleep'}
               className={`flex h-10 w-10 items-center justify-center rounded-full ${
-                openPanel === 'sleep' || sleepActive
+                openPanel === 'sleep' || sleepActive || sleepEndOfSurah
                   ? 'bg-black text-white dark:bg-white dark:text-black'
                   : 'text-black hover:bg-neutral-100 dark:text-white dark:hover:bg-neutral-900'
               }`}
@@ -308,11 +336,23 @@ export function MiniPlayer() {
                   {toArabicDigits(minutes)} دقيقة
                 </button>
               ))}
-              {sleepActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSleepEndOfSurah(true);
+                  setOpenPanel(null);
+                }}
+                aria-pressed={sleepEndOfSurah}
+                className={chip(sleepEndOfSurah)}
+              >
+                عند نهاية السورة
+              </button>
+              {(sleepActive || sleepEndOfSurah) && (
                 <button
                   type="button"
                   onClick={() => {
                     setSleepTimer(null);
+                    setSleepEndOfSurah(false);
                     setOpenPanel(null);
                   }}
                   className={chip(false)}
@@ -324,6 +364,11 @@ export function MiniPlayer() {
             {sleepActive && (
               <p className="mt-2 text-[11px] font-semibold text-black dark:text-white">
                 المؤقت يعمل — {formatSleepRemaining(sleepTimerRemainingMs)}.
+              </p>
+            )}
+            {sleepEndOfSurah && (
+              <p className="mt-2 text-[11px] font-semibold text-black dark:text-white">
+                سيتوقف التشغيل عند نهاية السورة الحالية.
               </p>
             )}
           </div>
@@ -380,6 +425,14 @@ export function MiniPlayer() {
                   {toArabicDigits(count)} مرات
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setRepeatCount(REPEAT_INFINITE_COUNT)}
+                aria-pressed={repeatCount === REPEAT_INFINITE_COUNT}
+                className={chip(repeatCount === REPEAT_INFINITE_COUNT)}
+              >
+                مستمر ∞
+              </button>
             </div>
             <p className="mb-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">فاصل الصمت بين التكرارات</p>
             <div className="mb-3 flex flex-wrap gap-1.5">
@@ -402,7 +455,10 @@ export function MiniPlayer() {
                   {repeatSettings.toAyah !== repeatSettings.fromAyah
                     ? `–${toArabicDigits(repeatSettings.toAyah)}`
                     : ''}{' '}
-                  — المرة {toArabicDigits(repeatPlaysDone + 1)} من {toArabicDigits(repeatSettings.count)}
+                  —{' '}
+                  {isInfiniteRepeat(repeatSettings.count)
+                    ? 'مستمر حتى الإيقاف'
+                    : `المرة ${toArabicDigits(repeatPlaysDone + 1)} من ${toArabicDigits(repeatSettings.count)}`}
                 </p>
                 <button
                   type="button"
@@ -410,7 +466,7 @@ export function MiniPlayer() {
                     clearRepeat();
                     setOpenPanel(null);
                   }}
-                  className="min-h-[36px] rounded-full bg-black px-3 text-xs font-bold text-white dark:bg-white dark:text-black"
+                  className="min-h-[44px] rounded-full bg-black px-3 text-xs font-bold text-white dark:bg-white dark:text-black"
                 >
                   إيقاف التكرار
                 </button>
@@ -437,7 +493,9 @@ export function MiniPlayer() {
               </button>
             )}
             <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-              بعد اكتمال العدد يستمر التشغيل طبيعياً إلى الآية التالية.
+              {repeatCount === REPEAT_INFINITE_COUNT
+                ? 'التكرار المستمر يعمل حتى توقفه يدوياً.'
+                : 'بعد اكتمال العدد يستمر التشغيل طبيعياً إلى الآية التالية.'}
             </p>
           </div>
         )}
