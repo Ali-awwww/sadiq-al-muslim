@@ -114,12 +114,6 @@ export interface KhatmaState {
   reminderTime: string; // HH:MM
 }
 
-export interface MemoStats {
-  correctCount: number;
-  retryCount: number;
-  sessionsCompleted: number;
-}
-
 export interface AppSettings {
   theme: ThemeMode;
   fontSize: number; // 18..38 px
