@@ -5,6 +5,27 @@ export const AUDIO_CACHE_NAME = 'sadiq-audio-v1';
 export const MUSHAF_SVG_CACHE_NAME = 'sadiq-mushaf-svg-v2';
 export const ALFURQAN_SVG_PAGE_BASE = 'https://alfurqan.online/api/v1/quran-text/page';
 
+const FETCH_TIMEOUT_MS = 30000;
+
+/**
+ * fetch بمهلة 30 ثانية (نمط updateCheck.ts) — يرمي خطأ عند انتهاء المهلة
+ * بدل التعليق إلى الأبد على الاتصالات البطيئة.
+ */
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') {
+      throw new Error('انتهت مهلة الاتصال بالخادم (30 ثانية)');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
 function openDB(): Promise<IDBDatabase | null> {
@@ -799,7 +820,7 @@ export async function fetchAndCacheMushafSvg(
   }
 
   // 3. Fetch live from Al Furqan API
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url);
   if (!res.ok) {
     throw new Error(`تعذر تحميل صفحة المصحف (${res.status})`);
   }
@@ -847,7 +868,7 @@ export async function preloadMushafSvg(page: number): Promise<void> {
       if (existingIdb) return;
     }
 
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url);
     if (!res.ok) return;
     const svgText = await res.text();
     if (!svgText.includes('<svg')) return;
