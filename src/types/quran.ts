@@ -112,6 +112,14 @@ export interface KhatmaState {
   pagesReadToday: number;
   reminderEnabled: boolean;
   reminderTime: string; // HH:MM
+  /** وقت تذكير ثانٍ اختياري (181). */
+  reminderEnabled2?: boolean;
+  reminderTime2?: string; // HH:MM
+  /** تذكير الفوات المسائي «لم تقرأ وردك بعد» (181). */
+  eveningNudgeEnabled?: boolean;
+  eveningNudgeTime?: string; // HH:MM
+  /** سجل صفحات بترتيب الإضافة (162) — يحدد أي صفحة يحذفها −1. */
+  pageLog?: Array<{ page: number; date: string }>;
 }
 
 export interface AppSettings {
@@ -119,4 +127,12 @@ export interface AppSettings {
   fontSize: number; // 18..38 px
   defaultReciterId: number; // one of 112, 109, 92, 137, 81
   tajweedEnabled: boolean;
+  /** إبقاء الشاشة مضيئة أثناء القراءة (177، Wake Lock) — افتراضياً مغلق. */
+  keepAwake?: boolean;
+  /** تمرير تلقائي صامت في الوضع النصي (177) — افتراضياً مغلق. */
+  autoScrollEnabled?: boolean;
+  /** سرعة التمرير التلقائي 1..5 — الافتراضي 2. */
+  autoScrollSpeed?: number;
+  /** عرض صفحتين متجاورتين في الوضع الأفقي (183) — افتراضياً مغلق. */
+  spreadEnabled?: boolean;
 }
