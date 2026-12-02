@@ -1,0 +1,190 @@
+/**
+ * نسخة احتياطية للعلامات والتقدم (187): تصدير/استيراد JSON.
+ *
+ * الدرس من iQuran (تحديث حذف العلامات، 88 صوتاً) وTrivio (تقدم
+ * عاد للمستوى 1): لا نسخة احتياطية عندنا إطلاقاً — وهذا أولها.
+ *
+ * الحراس:
+ * - التصدير عبر navigator.share مع ملف File — أبداً عبر
+ *   <a download> (البند 166 أثبت أنه لا يحفظ شيئاً في WebView).
+ * - الاستيراد بتحقق صارم من المخطط والإصدار + تأكيد قبل الكتابة
+ *   فوق بيانات قائمة + إعادة مزامنة التذكير بعد الاستيراد.
+ * - المجموعة المصدَّرة: مفاتيح localStorage الخمسة في App.tsx
+ *   + مفتاح مؤقت النوم؛ IndexedDB (صوت/آيات) قابلة لإعادة
+ *   التوليد فتُستثنى. لا أسرار في أي منها.
+ */
+import { SLEEP_TIMER_KEY } from './audioPlayback';
+
+export const BACKUP_FORMAT_VERSION = 1;
+export const BACKUP_FILENAME = 'sadiq-al-muslim-backup.json';
+
+/** مفاتيح localStorage المضمَّنة في النسخة الاحتياطية. */
+export const BACKUP_KEYS = [
+  'sadiq_settings_v1',
+  'sadiq_bookmarks_v1',
+  'sadiq_last_read_v1',
+  'sadiq_khatma_v1',
+  'sadiq_mushaf_zoom_v1',
+  SLEEP_TIMER_KEY,
+] as const;
+
+export interface BackupFile {
+  formatVersion: number;
+  app: 'sadiq-al-muslim';
+  exportedAt: string;
+  data: Record<string, unknown>;
+}
+
+type StorageLike = Pick<Storage, 'getItem'>;
+
+/** يبني نص JSON للنسخة الاحتياطية من التخزين الحالي. */
+export function buildBackupJson(storage: StorageLike): string {
+  const data: Record<string, unknown> = {};
+  for (const key of BACKUP_KEYS) {
+    const raw = storage.getItem(key);
+    if (raw === null) continue;
+    try {
+      data[key] = JSON.parse(raw);
+    } catch {
+      data[key] = raw;
+    }
+  }
+  const file: BackupFile = {
+    formatVersion: BACKUP_FORMAT_VERSION,
+    app: 'sadiq-al-muslim',
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+  return JSON.stringify(file, null, 2);
+}
+
+/** يتحقق من شكل قيمة واحدة محفوظة (يكفي أن تكون JSON صالحة). */
+function isJsonValue(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return true;
+  }
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  if (typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).every(isJsonValue);
+  }
+  return false;
+}
+
+/**
+ * يتحقق من ملف نسخة احتياطية ويعيد بياناته، أو يرمي خطأ عربياً
+ * واضحاً. يرفض: JSON تالف، إصدار مخطط غير مدعوم، تطبيق آخر،
+ * مفاتيح خارج المجموعة المسموحة، أو قيمة ختمة بشكل غير صالح
+ * (completedPages ليست مصفوفة أرقام 1..604).
+ */
+export function parseBackupJson(text: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('ملف النسخة الاحتياطية تالف — ليس ملف JSON صالحاً');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('ملف النسخة الاحتياطية بشكل غير صالح');
+  }
+  const rec = parsed as Record<string, unknown>;
+  if (rec.formatVersion !== BACKUP_FORMAT_VERSION) {
+    throw new Error(
+      `إصدار النسخة الاحتياطية غير مدعوم (الإصدار ${String(rec.formatVersion ?? '؟')})`
+    );
+  }
+  if (rec.app !== 'sadiq-al-muslim') {
+    throw new Error('هذا الملف ليس نسخة احتياطية من تطبيق صديق المسلم');
+  }
+  if (!rec.data || typeof rec.data !== 'object' || Array.isArray(rec.data)) {
+    throw new Error('ملف النسخة الاحتياطية بلا بيانات');
+  }
+  const data = rec.data as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!(BACKUP_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`مفتاح غير معروف في النسخة الاحتياطية: ${key}`);
+    }
+    if (!isJsonValue(value)) {
+      throw new Error(`قيمة غير صالحة للمفتاح ${key}`);
+    }
+    if (key === 'sadiq_khatma_v1') {
+      validateKhatmaValue(value);
+    }
+    if (key === 'sadiq_settings_v1') {
+      validateSettingsValue(value);
+    }
+    out[key] = value;
+  }
+  if (Object.keys(out).length === 0) {
+    throw new Error('ملف النسخة الاحتياطية فارغ — لا بيانات فيه');
+  }
+  return out;
+}
+
+function validateKhatmaValue(value: unknown): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('بيانات الختمة في النسخة الاحتياطية بشكل غير صالح');
+  }
+  const rec = value as Record<string, unknown>;
+  if (!Array.isArray(rec.completedPages)) {
+    throw new Error('بيانات الختمة في النسخة الاحتياطية بشكل غير صالح');
+  }
+  for (const p of rec.completedPages) {
+    if (typeof p !== 'number' || !Number.isInteger(p) || p < 1 || p > 604) {
+      throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي صفحة غير صالحة');
+    }
+  }
+  if (rec.dailyGoalPages !== undefined) {
+    const g = rec.dailyGoalPages;
+    if (typeof g !== 'number' || !Number.isFinite(g) || g < 1 || g > 100) {
+      throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي هدفاً يومياً غير صالح');
+    }
+  }
+}
+
+function validateSettingsValue(value: unknown): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('بيانات الإعدادات في النسخة الاحتياطية بشكل غير صالح');
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec.theme !== undefined && !['light', 'dark', 'system'].includes(String(rec.theme))) {
+    throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي مظهراً غير صالح');
+  }
+  if (rec.fontSize !== undefined) {
+    const f = rec.fontSize;
+    if (typeof f !== 'number' || !Number.isFinite(f) || f < 18 || f > 38) {
+      throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي حجم خط غير صالح');
+    }
+  }
+}
+
+/**
+ * يشارك ملف النسخة الاحتياطية عبر مشاركة النظام (navigator.share
+ * مع File) — الطريقة الوحيدة الموثوقة في WebView أندرويد. يرجع
+ * false إن كانت المشاركة بالملفات غير مدعومة (يعرض المتصل رسالة
+ * مناسبة) — ولا يلجأ أبداً إلى <a download>.
+ */
+export async function shareBackupFile(jsonText: string): Promise<boolean> {
+  const file = new File([jsonText], BACKUP_FILENAME, {
+    type: 'application/json',
+  });
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.canShare ||
+    !navigator.canShare({ files: [file] })
+  ) {
+    return false;
+  }
+  try {
+    await navigator.share({
+      title: 'نسخة احتياطية — صديق المسلم',
+      text: 'نسخة احتياطية من العلامات والتقدم والإعدادات',
+      files: [file],
+    });
+    return true;
+  } catch (err) {
+    if ((err as { name?: string } | null)?.name === 'AbortError') return false;
+    throw err;
+  }
+}
