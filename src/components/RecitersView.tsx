@@ -8,11 +8,24 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
-import { getAvailableSurahsForMoshaf, getSurahAudioUrl } from '../lib/api';
+import { useLocalStorage } from '../hooks/useLocalStorage';
+import { getAvailableSurahsForMoshaf, getSurahAudioUrl, getUnavailableReciterNames } from '../lib/api';
+import {
+  FAVOURITE_SURAHS_KEY,
+  SURAH_PLAYLISTS_KEY,
+  cleanSurahList,
+  createSurahPlaylist,
+  deleteSurahPlaylist,
+  isFavouriteSurah,
+  toggleFavouriteSurah,
+  type SurahPlaylist,
+} from '../lib/playlists';
 import {
   formatAudioTime,
   getRevelationLabel,
@@ -62,6 +75,21 @@ export function RecitersView({
   }>({ active: false, done: 0, total: 0 });
   const [albumDownloadError, setAlbumDownloadError] = useState<string | null>(null);
   const cancelAlbumDownloadRef = useRef(false);
+  // 166: رسالة خطأ واضحة عند فشل حفظ سورة واحدة (كالألبوم).
+  const [singleDownloadError, setSingleDownloadError] = useState<string | null>(null);
+
+  // 179: السور المفضلة وقوائم التشغيل المخصصة (سور فقط).
+  const [favourites, setFavourites] = useLocalStorage<number[]>(
+    FAVOURITE_SURAHS_KEY,
+    []
+  );
+  const [playlists, setPlaylists] = useLocalStorage<SurahPlaylist[]>(
+    SURAH_PLAYLISTS_KEY,
+    []
+  );
+  const [favsOpen, setFavsOpen] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [playlistNotice, setPlaylistNotice] = useState<string | null>(null);
 
   const [durationsMap, setDurationsMap] = useState<Record<string, number>>({});
   const [loadingDurations, setLoadingDurations] = useState<Record<string, boolean>>({});
@@ -196,16 +224,59 @@ export function RecitersView({
     if (!openReciter || !activeMoshaf) return;
     const url = getSurahAudioUrl(activeMoshaf, surah.number);
     setDownloadingUrl(url);
+    setSingleDownloadError(null);
     try {
       const filename = `${openReciter.name} - ${surah.name}.mp3`;
       const result = await cacheAndDownloadAudio(url, filename, true);
       if (result.cached) {
         setCachedUrls((prev) => ({ ...prev, [url]: true }));
       }
+    } catch {
+      // 166: فشل صامت سابقاً — الآن رسالة واضحة كالألبوم.
+      setSingleDownloadError(
+        `تعذّر حفظ سورة ${surah.name} للاستماع دون اتصال — تحقق من الاتصال وحاول مجدداً.`
+      );
     } finally {
       setDownloadingUrl(null);
     }
   };
+
+  // 179: تشغيل أي قائمة سور (مفضلة أو مخصصة) بالقارئ الافتراضي،
+  // عبر محرك القوائم نفسه (playSurahFromReciter مع queueSurahs).
+  const handlePlaySurahList = useCallback(
+    async (surahNumbers: number[]) => {
+      const clean = cleanSurahList(surahNumbers);
+      if (clean.length === 0) return;
+      const reciter =
+        reciters.find((r) => r.id === selectedDefaultReciterId) ?? reciters[0];
+      if (!reciter || reciter.moshaf.length === 0) return;
+      // المصحف الأوسع تغطية لهذه القائمة.
+      const scored = reciter.moshaf
+        .map((m) => ({
+          moshaf: m,
+          covered: clean.filter((n) => getAvailableSurahsForMoshaf(m).has(n)).length,
+        }))
+        .sort((a, b) => b.covered - a.covered);
+      const best = scored[0];
+      if (!best || best.covered === 0) return;
+      const available = getAvailableSurahsForMoshaf(best.moshaf);
+      const queueList = clean
+        .filter((n) => available.has(n))
+        .map((n) => ({
+          number: n,
+          name: allSurahs.find((s) => s.number === n)?.name ?? `سورة رقم ${toArabicDigits(n)}`,
+        }));
+      if (queueList.length === 0) return;
+      await playSurahFromReciter(
+        reciter,
+        best.moshaf,
+        queueList[0].number,
+        queueList[0].name,
+        queueList
+      );
+    },
+    [reciters, selectedDefaultReciterId, allSurahs, playSurahFromReciter]
+  );
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const [currentDownloadSurah, setCurrentDownloadSurah] = useState<string>('');
@@ -380,6 +451,12 @@ export function RecitersView({
           </p>
         )}
 
+        {singleDownloadError && (
+          <p className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+            {singleDownloadError}
+          </p>
+        )}
+
         {/* Search & Juz Filter */}
         <div className="mb-4 flex flex-col sm:flex-row gap-2.5">
           <input
@@ -503,21 +580,44 @@ export function RecitersView({
                 </button>
 
                 {isAvailable && (
-                  <button
-                    type="button"
-                    disabled={isDownloadingThis}
-                    onClick={() => void handleDownloadSingleSurah(surah)}
-                    aria-label={`تحميل ${surah.name}`}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-neutral-200 text-black hover:bg-neutral-100 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900"
-                  >
-                    {isDownloadingThis ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : isCached ? (
-                      <Check className="h-4 w-4" />
-                    ) : (
-                      <Download className="h-4 w-4" />
-                    )}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFavourites((prev) => toggleFavouriteSurah(prev, surah.number))
+                      }
+                      aria-label={
+                        isFavouriteSurah(favourites, surah.number)
+                          ? `إزالة ${surah.name} من المفضلة`
+                          : `إضافة ${surah.name} إلى المفضلة`
+                      }
+                      aria-pressed={isFavouriteSurah(favourites, surah.number)}
+                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 text-black hover:bg-neutral-100 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900"
+                    >
+                      <Star
+                        className={`h-4 w-4 ${
+                          isFavouriteSurah(favourites, surah.number)
+                            ? 'fill-amber-400 text-amber-500'
+                            : ''
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDownloadingThis}
+                      onClick={() => void handleDownloadSingleSurah(surah)}
+                      aria-label={`حفظ ${surah.name} للاستماع دون اتصال`}
+                      className="flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 text-black hover:bg-neutral-100 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900"
+                    >
+                      {isDownloadingThis ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : isCached ? (
+                        <Check className="h-4 w-4" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 )}
               </div>
             );
@@ -528,6 +628,10 @@ export function RecitersView({
   }
 
   // 5 Reciter Cards Directory
+  const unavailableNames = getUnavailableReciterNames(reciters);
+  const favouriteSurahs = cleanSurahList(favourites)
+    .map((n) => allSurahs.find((s) => s.number === n))
+    .filter((s): s is SurahReference => Boolean(s));
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 pt-5 pb-8">
       <header className="mb-6 border-b border-neutral-200 dark:border-neutral-800 pb-4">
@@ -535,7 +639,149 @@ export function RecitersView({
         <p className="mt-1 text-xs sm:text-sm text-neutral-500 dark:text-neutral-400">
           استمع إلى المصحف المرتل كاملاً أو احفظ السور للاستماع دون اتصال
         </p>
+        {reciters.length > 0 && unavailableNames.length > 0 && (
+          <p className="mt-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+            القارئ {unavailableNames.join('، ')} غير متاح حالياً — سيعود
+            للقائمة عند توفره على الخادم.
+          </p>
+        )}
       </header>
+
+      {/* المفضلة وقوائم التشغيل (179) — قسم قابل للطي */}
+      <section className="mb-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
+        <button
+          type="button"
+          onClick={() => setFavsOpen((v) => !v)}
+          aria-expanded={favsOpen}
+          className="flex min-h-[44px] w-full items-center justify-between text-sm font-bold text-black dark:text-white"
+        >
+          <span>
+            المفضلة وقوائم التشغيل{' '}
+            <span className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+              ({toArabicDigits(favouriteSurahs.length)} سورة مفضلة ·{' '}
+              {toArabicDigits(playlists.length)} قائمة)
+            </span>
+          </span>
+          <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            {favsOpen ? 'إخفاء' : 'عرض'}
+          </span>
+        </button>
+        {favsOpen && (
+          <div className="mt-3 space-y-4">
+            {favouriteSurahs.length === 0 ? (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                لا سور مفضلة بعد — اضغط النجمة بجانب أي سورة في ألبوم قارئ.
+              </p>
+            ) : (
+              <div>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {favouriteSurahs.map((s) => (
+                    <button
+                      key={s.number}
+                      type="button"
+                      onClick={() =>
+                        setFavourites((prev) => toggleFavouriteSurah(prev, s.number))
+                      }
+                      aria-label={`إزالة ${s.name} من المفضلة`}
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-neutral-200 px-3 text-xs font-semibold text-black dark:border-neutral-800 dark:text-white"
+                    >
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                      <span>{s.name}</span>
+                      <X className="h-3 w-3 text-neutral-400" />
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handlePlaySurahList(favouriteSurahs.map((s) => s.number))
+                  }
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 text-xs font-bold text-white dark:bg-white dark:text-black"
+                >
+                  <Play className="h-4 w-4" />
+                  <span>تشغيل المفضلة</span>
+                </button>
+              </div>
+            )}
+
+            <div className="border-t border-neutral-200 dark:border-neutral-800 pt-3">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newPlaylistName}
+                  onChange={(e) => setNewPlaylistName(e.target.value)}
+                  placeholder="اسم قائمة جديدة (مثلاً: ورد الصباح)"
+                  aria-label="اسم قائمة التشغيل الجديدة"
+                  className="flex-1 min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3.5 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
+                />
+                <button
+                  type="button"
+                  disabled={!newPlaylistName.trim() || favouriteSurahs.length === 0}
+                  onClick={() => {
+                    const next = createSurahPlaylist(
+                      playlists,
+                      newPlaylistName,
+                      favouriteSurahs.map((s) => s.number)
+                    );
+                    if (!next) return;
+                    setPlaylists(next);
+                    setNewPlaylistName('');
+                    setPlaylistNotice(`أُنشئت قائمة «${newPlaylistName.trim()}» من المفضلة.`);
+                    setTimeout(() => setPlaylistNotice(null), 3000);
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-neutral-300 px-4 text-xs font-bold text-black dark:border-neutral-700 dark:text-white disabled:opacity-40"
+                >
+                  <span>إنشاء قائمة من المفضلة</span>
+                </button>
+              </div>
+              {playlistNotice && (
+                <p className="mt-2 text-xs font-semibold text-black dark:text-white">
+                  {playlistNotice}
+                </p>
+              )}
+              {playlists.length > 0 && (
+                <div className="mt-3 divide-y divide-neutral-200 dark:divide-neutral-800 rounded-xl border border-neutral-200 dark:border-neutral-800">
+                  {playlists.map((pl) => (
+                    <div
+                      key={pl.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-black dark:text-white truncate">
+                          {pl.name}
+                        </div>
+                        <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {toArabicDigits(pl.surahNumbers.length)} سورة
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handlePlaySurahList(pl.surahNumbers)}
+                          aria-label={`تشغيل قائمة ${pl.name}`}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-black text-white dark:bg-white dark:text-black"
+                        >
+                          <Play className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlaylists((prev) => deleteSurahPlaylist(prev, pl.id))
+                          }
+                          aria-label={`حذف قائمة ${pl.name}`}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 dark:border-neutral-800 dark:text-neutral-300"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {reciters.map((reciter) => {
