@@ -47,6 +47,7 @@ export function MiniPlayer() {
     setRepeat,
     clearRepeat,
     currentSurahAyahCount,
+    isSyncLoading,
   } = useAudio();
 
   const [openPanel, setOpenPanel] = useState<PanelKind>(null);
@@ -162,6 +163,18 @@ export function MiniPlayer() {
                 ? ` · ${formatSleepRemaining(sleepTimerRemainingMs)}`
                 : ''}
             </p>
+            {/* حالة تحميل ظاهرة (1.4.16، 5): أثناء جلب توقيتات الآيات
+                يبقى التمييز والقفز على بديل الأوزان — يُرى الانتظار
+                بدل صمتٍ يصل 30 ثانية. المهلة نفسها لم تُقصَّر (E/2G). */}
+            {isSyncLoading && isSurahTrack && !error && (
+              <p
+                role="status"
+                className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>جارٍ تحميل توقيتات الآيات…</span>
+              </p>
+            )}
           </div>
 
           {/* Controls */}
