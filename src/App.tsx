@@ -9,7 +9,7 @@ import { SettingsView } from './components/SettingsView';
 import { UnderstandingView } from './components/UnderstandingView';
 import { AudioProvider, useAudio } from './context/AudioContext';
 import { useLocalStorage } from './hooks/useLocalStorage';
-import { fetchFiveReciters, fetchQuranMeta } from './lib/api';
+import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString } from './lib/arabic';
 import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
 import {
@@ -133,7 +133,7 @@ function AppShell() {
     setRecitersLoading(true);
     setRecitersError(null);
     try {
-      const res = await fetchFiveReciters();
+      const res = await fetchAllowedReciters();
       setReciters(res.data);
     } catch (err) {
       setRecitersError(
