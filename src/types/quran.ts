@@ -125,7 +125,7 @@ export interface KhatmaState {
 export interface AppSettings {
   theme: ThemeMode;
   fontSize: number; // 18..38 px
-  defaultReciterId: number; // one of 112, 109, 92, 137, 81
+  defaultReciterId: number; // one of 112, 109, 92, 137, 81, 118, 123, 51, 30, 54
   tajweedEnabled: boolean;
   /** إبقاء الشاشة مضيئة أثناء القراءة (177، Wake Lock) — افتراضياً مغلق. */
   keepAwake?: boolean;
