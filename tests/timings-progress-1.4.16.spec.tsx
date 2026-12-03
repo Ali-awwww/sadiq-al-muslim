@@ -29,7 +29,7 @@ describe('timings progress - visible loading state (1.4.16)', () => {
 
   afterEach(() => {
     cleanup();
-    vi.unstubAllMocks();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
