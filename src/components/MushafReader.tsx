@@ -45,6 +45,7 @@ import type {
   SearchMatch,
 } from '../types/quran';
 import { ReciterSheet } from './ReciterSheet';
+import { ListenButton } from './ListenButton';
 import { TextReader } from './TextReader';
 import { useWakeLock } from '../hooks/useWakeLock';
 import {
@@ -58,6 +59,7 @@ import {
   determineSwipeAxis,
   evaluateSwipeRelease,
   getSpreadPair,
+  spreadSoloSpacerWidthPx,
   MUSHAF_PAGE_HEIGHT,
   MUSHAF_PAGE_WIDTH,
   type SwipeAxis,
@@ -344,6 +346,11 @@ export function MushafReader({
   );
   const spreadPageWidthPx = Math.round(spreadLayout.scaledWidth);
   const spreadPageHeightPx = Math.round(spreadLayout.scaledHeight);
+  // F5 (1.4.16): فراغ بعرض صفحة قبل الصفحة المنفردة (1 أو 604)
+  // فتستقر في النصف الأيمن حسب هندسة العرض، لا في المنتصف.
+  const spreadSoloSpacerPx = spreadActive
+    ? Math.round(spreadSoloSpacerWidthPx(spreadLayout, spreadPair))
+    : 0;
   const [spreadPartnerUrl, setSpreadPartnerUrl] = useState<string | null>(null);
 
   // تحميل صورة الصفحة الشريكة في العرض المزدوج (عبر خريطة URLs نفسها):
@@ -1169,7 +1176,7 @@ export function MushafReader({
           (controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0')
         }
       >
-        <div className="mx-auto flex max-w-4xl items-center justify-start px-3 py-2">
+        <div className="mx-auto flex max-w-4xl items-center justify-start gap-2 px-3 py-2">
           <button
             type="button"
             onClick={() => {
@@ -1182,6 +1189,14 @@ export function MushafReader({
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>
+          {/* زر «استمع» المباشر (1.4.16): السورة الحالية بالقارئ
+              الافتراضي عبر handlePlayPageSurah نفسه — بلا محرك ثانٍ. */}
+          <ListenButton
+            surahName={primarySurah.surahName}
+            reciterName={currentReciter?.name ?? null}
+            isPlaying={isPlayingCurrentPage}
+            onListen={() => void handlePlayPageSurah()}
+          />
         </div>
       </header>
 
@@ -1202,6 +1217,9 @@ export function MushafReader({
           autoScrollEnabled={autoScrollEnabled}
           autoScrollSpeed={autoScrollSpeed}
           onVisiblePageChange={handleTextVisiblePageChange}
+          onListen={() => void handlePlayPageSurah()}
+          listenReciterName={currentReciter?.name ?? null}
+          isListening={isPlayingCurrentPage}
           onToggleControls={() =>
             setControlsVisible((prev) => {
               if (prev) clearHideTimer();
@@ -1272,8 +1290,21 @@ export function MushafReader({
             <>
               {spreadActive ? (
                 /* عرض صفحتين متجاورتين (183): اليسرى (التالية) ثم
-                   اليمنى (الأسبق) في صف LTR — الإقران RTL. */
+                   اليمنى (الأسبق) في صف LTR — الإقران RTL. F5: صفحة
+                   منفردة (1 أو 604) يسبقها فراغ بعرض صفحة فتستقر في
+                   النصف الأيمن حسب هندسة العرض بدل المنتصف. */
                 <div dir="ltr" className="flex items-center justify-center">
+                  {spreadSoloSpacerPx > 0 && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="spread-solo-spacer"
+                      style={{
+                        width: `${spreadSoloSpacerPx}px`,
+                        height: `${spreadPageHeightPx}px`,
+                      }}
+                      className="block shrink-0"
+                    />
+                  )}
                   {spreadPair.left !== null &&
                     (spreadPair.left === currentPage ? (
                       pageSvgUrl && (
