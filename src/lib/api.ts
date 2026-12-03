@@ -24,8 +24,14 @@ export const DEFAULT_AYAH_SAMPLE_FALLBACK = {
   name: 'محمد صديق المنشاوي',
 };
 
-// Exact 5 reciter IDs specified
-export const ALLOWED_RECITER_IDS = [112, 109, 92, 137, 81] as const;
+// القراء المعتمدون (1.4.16: 10 — الخمسة السابقون + الحصري والعفاسي
+// وعبد الباسط والغامدي والسديس). كل قارئ تحقّقنا منه حياً:
+// صوته (001.mp3 و002.mp3 من مصحفه المرتل) يرد 206 audio/mpeg،
+// وتوقيتات آيات البقرة (286 آية) كاملة من mp3quran — تحققنا 2026-12-03.
+// المستبعَدون: ماهر المعيقلي (توقيتات مصحفه المرتل 102 فارغة [] في
+// السورتين 1 و2؛ توقيتات 133 تعود للمصحف المجود — تسجيل آخر، لا تُستخدم)،
+// علي الحذيفي (توقيتات البقرة تنقصها الآية 286).
+export const ALLOWED_RECITER_IDS = [112, 109, 92, 137, 81, 118, 123, 51, 30, 54] as const;
 
 /** قائمة القراء المحفوظة مع طابعها الزمني (168). */
 export interface ReciterCacheEntry {
@@ -313,8 +319,25 @@ interface RawMp3Reciter {
   moshef?: Moshaf[];
 }
 
-export async function fetchFiveReciters(): Promise<FetchResult<Reciter[]>> {
-  const cacheKey = 'reciters_five_v4_partial';
+/**
+ * ترتيب مصاحف القارئ (1.4.16): المرتل الحفصي الكامل أولاً.
+ * مطابقة الـ id وحدها كانت تخدع: مصحف عبد الباسط رقم 51 (مطابق
+ * لرقم القارئ) هو «المصحف المجود» لا المرتل — المرتل مصحف 53
+ * (r3). مطابقة الـ id الآن كسر تعادل فقط (100 نقطة).
+ * النقاط: مرتل 1000، حفص عن عاصم 500، اكتمال 114 سورة 200.
+ */
+export function scoreMoshafForReciter(moshaf: Moshaf, reciterId: number): number {
+  const name = moshaf.name ?? '';
+  return (
+    (name.includes('مرتل') ? 1000 : 0) +
+    (name.includes('حفص عن عاصم') ? 500 : 0) +
+    (moshaf.surah_total === 114 ? 200 : moshaf.surah_total || 0) +
+    (moshaf.id === reciterId ? 100 : 0)
+  );
+}
+
+export async function fetchAllowedReciters(): Promise<FetchResult<Reciter[]>> {
+  const cacheKey = 'reciters_allowed_v5_partial';
   const cached = await idbGet<ReciterCacheEntry>(cacheKey);
   // القائمة الجزئية محفوظة مع طابع زمني (168): تُستخدم 24 ساعة
   // حتى لو غاب قارئ — لا إعادة جلب عند كل تشغيل.
@@ -337,14 +360,9 @@ export async function fetchFiveReciters(): Promise<FetchResult<Reciter[]>> {
         ...m,
         server: m.server.endsWith('/') ? m.server : `${m.server}/`,
       }));
-      // Prioritize primary murattal moshaf with matching id or full 114 surahs
-      moshafs.sort((a, b) => {
-        const score = (m: Moshaf) =>
-          (m.id === Number(match.id) ? 1000 : 0) +
-          (m.surah_total === 114 ? 200 : m.surah_total) +
-          (m.name.includes('مرتل') ? 50 : 0);
-        return score(b) - score(a);
-      });
+      // المصحف المرتل الحفصي الكامل أولاً (scoreMoshafForReciter) —
+      // لا مطابقة id وحدها (فخ عبد الباسط: 51 مجوَّد، 53 مرتل).
+      moshafs.sort((a, b) => scoreMoshafForReciter(b, Number(match.id)) - scoreMoshafForReciter(a, Number(match.id)));
 
       filtered.push({
         id: Number(match.id),
@@ -356,7 +374,7 @@ export async function fetchFiveReciters(): Promise<FetchResult<Reciter[]>> {
   }
 
   if (filtered.length === 0) {
-    throw new Error('لم يتم العثور على بيانات القراء الخمسة من الخادم');
+    throw new Error('لم يتم العثور على بيانات القراء المعتمدين من الخادم');
   }
 
   // تُحفَظ القائمة الجزئية أيضاً (مع طابعها الزمني) — لا تُرفَض
@@ -368,13 +386,18 @@ export async function fetchFiveReciters(): Promise<FetchResult<Reciter[]>> {
   return { data: filtered, fromCache: false };
 }
 
-/** أسماء القراء الخمسة المعتمدين (من mp3quran — تحققنا 2026-12-02). */
+/** أسماء القراء المعتمدين (من mp3quran — تحققنا 2026-12-02/03). */
 export const RECITER_NAMES: Record<number, string> = {
   112: 'محمد صديق المنشاوي',
   109: 'محمد أيوب',
   92: 'ياسر الدوسري',
   137: 'أحمد طالب بن حميد',
   81: 'فارس عباد',
+  118: 'محمود خليل الحصري',
+  123: 'مشاري العفاسي',
+  51: 'عبدالباسط عبدالصمد',
+  30: 'سعد الغامدي',
+  54: 'عبدالرحمن السديس',
 };
 
 /** أسماء القراء المعتمدين الغائبين عن القائمة المجلوبة (168). */
