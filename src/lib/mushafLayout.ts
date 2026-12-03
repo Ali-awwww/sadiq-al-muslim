@@ -427,7 +427,7 @@ export function computeAyahHighlightRect(
 
     const offsetIndex = Math.max(0, ayahNumberInSurah - pageStartAyah);
     const startFrac = Math.min(0.9, offsetIndex / estimatedAyahsOnPage);
-    const spanFrac = 1 / estimatedAyahsOnPae;
+    const spanFrac = 1 / estimatedAyahsOnPage;
 
     const rawTop = contentTop + startFrac * contentHeight;
     const rawHeight = spanFrac * contentHeight;
@@ -441,7 +441,7 @@ export function computeAyahHighlightRect(
       widthPercent: contentWidth,
       heightPercent,
       surahNumber,
-      ayahNumberInSura h,
+      ayahNumberInSurah,
     };
   }
 
@@ -450,8 +450,8 @@ export function computeAyahHighlightRect(
 
 
 /* ------------------------------------------------------------------ */
-/* إضافات v1.4.15 — دوال جديدة بالكامل؛ calculateMushafScale أعلاه     */
-/* لم تُمسّ (البند 22: مقياس cover للصفحة الواحدة مقدّس).             */
+/* إضافات v1.4.15 — دوال جديدة بالكامل؛ calculateMushafScale أعلاه    */
+/* لم تُمسّ (البند 22: مقياس cover للصفحة الواحدة مقدّس).              */
 /* ------------------------------------------------------------------ */
 
 /** نطاق تكبير الصفحة المعتمد في الواجهة (60..130٪). */
