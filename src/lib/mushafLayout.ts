@@ -427,7 +427,7 @@ export function computeAyahHighlightRect(
 
     const offsetIndex = Math.max(0, ayahNumberInSurah - pageStartAyah);
     const startFrac = Math.min(0.9, offsetIndex / estimatedAyahsOnPage);
-    const spanFrac = 1 / estimatedAyahsOnPage;
+    const spanFrac = 1 / estimatedAyahsOnPae;
 
     const rawTop = contentTop + startFrac * contentHeight;
     const rawHeight = spanFrac * contentHeight;
@@ -441,7 +441,7 @@ export function computeAyahHighlightRect(
       widthPercent: contentWidth,
       heightPercent,
       surahNumber,
-      ayahNumberInSurah,
+      ayahNumberInSura h,
     };
   }
 
