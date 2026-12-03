@@ -8,9 +8,9 @@ import {
 import type { Moshaf } from '../src/types/quran';
 
 describe('audio api and helper functions', () => {
-  it('ALLOWED_RECITER_IDS contains exactly the 5 allowed reciter IDs', () => {
-    expect(ALLOWED_RECITER_IDS).toEqual([112, 109, 92, 137, 81]);
-    expect(ALLOWED_RECITER_IDS).toHaveLength(5);
+  it('ALLOWED_RECITER_IDS contains exactly the 10 allowed reciter IDs', () => {
+    expect(ALLOWED_RECITER_IDS).toEqual([112, 109, 92, 137, 81, 118, 123, 51, 30, 54]);
+    expect(ALLOWED_RECITER_IDS).toHaveLength(10);
   });
 
   describe('getSurahAudioUrl', () => {
