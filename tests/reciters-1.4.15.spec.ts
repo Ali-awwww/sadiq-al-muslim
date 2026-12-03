@@ -7,7 +7,7 @@ function reciter(id: number): Reciter {
 }
 
 describe('168 - partial reciters list shows who is missing', () => {
-  it('reports nobody missing when all five are present', () => {
+  it('reports nobody missing when all ten are present', () => {
     expect(
       getUnavailableReciterNames([
         reciter(112),
@@ -15,6 +15,11 @@ describe('168 - partial reciters list shows who is missing', () => {
         reciter(92),
         reciter(137),
         reciter(81),
+        reciter(118),
+        reciter(123),
+        reciter(51),
+        reciter(30),
+        reciter(54),
       ])
     ).toEqual([]);
   });
@@ -24,11 +29,16 @@ describe('168 - partial reciters list shows who is missing', () => {
       'محمد أيوب',
       'أحمد طالب بن حميد',
       'فارس عباد',
+      'محمود خليل الحصري',
+      'مشاري العفاسي',
+      'عبدالباسط عبدالصمد',
+      'سعد الغامدي',
+      'عبدالرحمن السديس',
     ]);
   });
 
-  it('reports all five when the list is empty', () => {
-    expect(getUnavailableReciterNames([])).toHaveLength(5);
+  it('reports all ten when the list is empty', () => {
+    expect(getUnavailableReciterNames([])).toHaveLength(10);
     expect(getUnavailableReciterNames([])).toContain('محمد صديق المنشاوي');
     expect(getUnavailableReciterNames([])).toContain('ياسر الدوسري');
   });
