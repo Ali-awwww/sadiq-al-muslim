@@ -11,6 +11,7 @@ import {
   toArabicDigits,
 } from '../lib/arabic';
 import type { Ayah, QuranMeta, SurahData } from '../types/quran';
+import { ListenButton } from './ListenButton';
 import { TajweedText } from './TajweedText';
 
 interface TextReaderProps {
@@ -37,6 +38,16 @@ interface TextReaderProps {
   autoScrollSpeed?: number;
   onVisiblePageChange: (page: number) => void;
   onToggleControls: () => void;
+  /**
+   * زر «استمع» (1.4.16): المعالج الواحد من MushafReader
+   * (handlePlayPageSurah) — يُمرَّر هنا بدل بناء محرك ثانٍ.
+   * اختياري ليبقى TextReader قابلاً للاختبار وحده.
+   */
+  onListen?: () => void;
+  /** اسم القارئ الافتراضي الحالي لعرضه بجانب زر «استمع». */
+  listenReciterName?: string | null;
+  /** هل تُرتَّل هذه السورة الآن؟ */
+  isListening?: boolean;
 }
 
 /** Text-mode font size: settings base (px) scaled by the zoom percent. */
@@ -99,6 +110,9 @@ export function TextReader({
   autoScrollSpeed = 2,
   onVisiblePageChange,
   onToggleControls,
+  onListen,
+  listenReciterName = null,
+  isListening = false,
 }: TextReaderProps) {
   const [surahData, setSurahData] = useState<SurahData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -435,6 +449,18 @@ export function TextReader({
                 {getRevelationLabel(surahData.revelationType)} ·{' '}
                 {toArabicDigits(surahData.numberOfAyahs)} آية
               </div>
+              {/* زر «استمع» المباشر (1.4.16): السورة الحالية بالقارئ
+                  الافتراضي — المعالج نفسه المستخدم في وضع الصورة. */}
+              {onListen && (
+                <div className="mt-3 flex justify-center">
+                  <ListenButton
+                    surahName={surahName}
+                    reciterName={listenReciterName}
+                    isPlaying={isListening}
+                    onListen={onListen}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Basmala as its own centred line (surahs 2..114 except 9) */}
