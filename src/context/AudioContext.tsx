@@ -63,7 +63,7 @@ interface PendingSeekTarget {
   globalAyahNumber?: number;
 }
 
-interface AudioContextValue {
+export interface AudioContextValue {
   activeTrack: AudioTrack | null;
   queue: AudioTrack[];
   queueIndex: number;
@@ -131,6 +131,12 @@ interface AudioContextValue {
   setRepeatQueue: (on: boolean) => void;
   /** عدد آيات السورة الحالية (لتقيد مدخلات التكرار في الواجهة). */
   currentSurahAyahCount: number;
+  /**
+   * توقيتات الآيات/أوزان السورة الحالية ما زالت تُجلَب (1.4.16): أثناء
+   * الانتظار يبقى التمييز والقفز على بديل الأوزان التقريبي — يعرض
+   * المشغّل حالة تحميل واضحة بدل صمتٍ يصل 30 ثانية.
+   */
+  isSyncLoading: boolean;
 }
 
 const AudioContext = createContext<AudioContextValue | null>(null);
@@ -157,6 +163,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const [duration, setDuration] = useState(0);
   const [surahTimings, setSurahTimings] = useState<AyahTimingSegment[]>([]);
   const [surahAyahWeights, setSurahAyahWeights] = useState<SurahWeightEntry[]>([]);
+  const [isSyncLoading, setIsSyncLoading] = useState(false);
   const [pendingTargetAyah, setPendingTargetAyah] = useState<PendingSeekTarget | null>(null);
 
   // سرعة التشغيل: محفوظة في localStorage وتُطبق على عنصر الصوت.
@@ -467,6 +474,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       timingsReadyRef.current = false;
       weightsRef.current = [];
       weightsReadyRef.current = false;
+      // 1.4.16 (5): حالة تحميل ظاهرة أثناء جلب التوقيتات — القفز
+      // لآية يبقى معلَّقاً حتى تكتمل، فيرى المستخدم الانتظار بدل صمت.
+      setIsSyncLoading(true);
 
       const timingPromise = track.moshafId
         ? fetchSurahAyahTimings(track.moshafId, track.surahNumber)
@@ -498,7 +508,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         }),
       ]);
 
+      // مسار أحدث تولّى الحالة الآن — لا نمسّ علم التحميل.
       if (playbackTokenRef.current !== token) return;
+      setIsSyncLoading(false);
 
       if (timings.length === 0 && weights.length === 0) {
         // Nothing available to seek by; unmute cleanly
@@ -832,6 +844,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     setDuration(0);
     setSurahTimings([]);
     setSurahAyahWeights([]);
+    setIsSyncLoading(false);
     setPendingTargetAyah(null);
   }, [clearRepeat, setSleepTimer, setSleepEndOfSurah]);
 
@@ -1003,18 +1016,25 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       // النوم عند نهاية السورة يسبق التكرار: مع تكرار ∞ كان
       // handleRepeatCheck يعيد التشغيل دائمًا فيُهزَم النوم صامتًا.
       // decideOnEnded هو القرار نفسه الذي يفحصه الاختبار.
+      // N2 (1.4.16): نتيجة التكرار تُحسَب مرة واحدة هنا — فرع
+      // 'stop-sleep' أدناه كان يعود مبكراً دون استدعاء
+      // handleRepeatCheck، فبقي تكرارٌ مستنفَد مسلَّحاً بـ playsDone
+      // قديمة؛ يُلغى هنا قبل العودة، كما يفعل handleRepeatCheck
+      // نفسه في مسار 'next'/'stop-end'.
+      const repeatOutcome = repeatCheckOutcome({
+        repeat: repeatRef.current,
+        timings: timingsRef.current,
+        weights: weightsRef.current,
+        durationSeconds: Number.isFinite(audio.duration) ? audio.duration : 0,
+        currentTimeSec: audio.duration,
+      });
       const decision = decideOnEnded({
         sleepEndOfSurah: sleepEndOfSurahRef.current,
-        repeatOutcome: repeatCheckOutcome({
-          repeat: repeatRef.current,
-          timings: timingsRef.current,
-          weights: weightsRef.current,
-          durationSeconds: Number.isFinite(audio.duration) ? audio.duration : 0,
-          currentTimeSec: audio.duration,
-        }),
+        repeatOutcome,
         nextIndex: nextQueueIndex(queueIndex, queue.length, repeatQueueRef.current),
       });
       if (decision === 'stop-sleep') {
+        if (repeatOutcome === 'exhausted') clearRepeat();
         audio.pause();
         setSleepEndOfSurah(false);
         setIsPlaying(false);
@@ -1033,7 +1053,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     };
     audio.addEventListener('ended', onEnded);
     return () => audio.removeEventListener('ended', onEnded);
-  }, [handleRepeatCheck, playNext, queue.length, queueIndex]);
+  }, [clearRepeat, handleRepeatCheck, playNext, queue.length, queueIndex]);
 
   const resolvedActiveAyah = useMemo(() => {
     if (!activeTrack) return null;
@@ -1133,6 +1153,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       setRepeat,
       clearRepeat,
       currentSurahAyahCount,
+      isSyncLoading,
     }),
     [
       activeTrack,
@@ -1170,6 +1191,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       setRepeat,
       clearRepeat,
       currentSurahAyahCount,
+      isSyncLoading,
     ]
   );
 
