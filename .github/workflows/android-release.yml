@@ -220,7 +220,7 @@ jobs:
           if [ "$CERT_NORM" != "$KS_NORM" ]; then
             echo "SHA-256 mismatch: APK $CERT_SHA != keystore $KS_SHA"; exit 1
           fi
-          CERT_FMT=$(echo "$CERT_NORM" | sed 's/\(..)/\1:/g; s/:$//')
+          CERT_FMT=$(echo "$CERT_NORM" | sed 's/\(..\)/\1:/g; s/:$//')
           echo "SHA-256 fingerprint matches the keystore: $CERT_FMT"
           echo "sha256=$CERT_FMT" >> "$GITHUB_OUTPUT"
 
