@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.15
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.16
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.4.15 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.4.16 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.4.15
+        default: v1.4.16
   push:
     branches: [main]
     paths:
@@ -124,7 +124,34 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci || npm install --legacy-peer-deps
-          npm install --legacy-peer-deps @capacitor/core@^8 @capacitor/cli@^8 @capacitor/android@^8 @capacitor/local-notifications@^8
+          # Capacitor مثبَّت أصلاً من package-lock.json عبر npm ci
+          # (core/cli/android 8.6.3، local-notifications 8.3.1). سطر
+          # `npm install ...@^8` العاري كان يعيد كتابة القفل ويحذف
+          # حزماً نظيرة فقط (فشل تشغيل الإصدار السابق رقم 140): لا تثبيت
+          # إضافي إلا للمفقود/المختلف، وبالإصدارات المقفلة حرفياً،
+          # وبلا حفظ (--no-save) فلا يُمسّ package.json ولا القفل؛
+          # ثم حارس صريح يفشل التشغيل إن تغيّر القفل بأي شكل.
+          LOCK_BEFORE=$(sha256sum package-lock.json | cut -d' ' -f1)
+          MISSING=""
+          for spec in "@capacitor/core@8.6.3" "@capacitor/cli@8.6.3" "@capacitor/android@8.6.3" "@capacitor/local-notifications@8.3.1"; do
+            name="${spec%@*}"
+            want="${spec##*@}"
+            have=$(node -p "try { require('./node_modules/${name}/package.json').version } catch { '' }" 2>/dev/null || true)
+            if [ "$have" != "$want" ]; then MISSING="$MISSING $spec"; fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "capacitor packages missing/mismatched:$MISSING — installing exact locked versions (--no-save)"
+            npm install --legacy-peer-deps --no-save $MISSING || { echo "FAIL: capacitor fallback install failed for:$MISSING"; exit 1; }
+          else
+            echo "capacitor packages already at locked versions — no extra install"
+          fi
+          LOCK_AFTER=$(sha256sum package-lock.json | cut -d' ' -f1)
+          if [ "$LOCK_BEFORE" != "$LOCK_AFTER" ]; then
+            echo "FAIL: package-lock.json changed during the capacitor install (was $LOCK_BEFORE, now $LOCK_AFTER)"
+            git diff -- package-lock.json | head -100
+            exit 1
+          fi
+          echo "package-lock.json unchanged ($LOCK_AFTER)"
 
       - name: Run unit tests
         run: npm run test
@@ -193,36 +220,33 @@ jobs:
           if [ "$CERT_NORM" != "$KS_NORM" ]; then
             echo "SHA-256 mismatch: APK $CERT_SHA != keystore $KS_SHA"; exit 1
           fi
-          CERT_FMT=$(echo "$CERT_NORM" | sed 's/\(..\)/\1:/g; s/:$//')
+          CERT_FMT=$(echo "$CERT_NORM" | sed 's/\(..)/\1:/g; s/:$//')
           echo "SHA-256 fingerprint matches the keystore: $CERT_FMT"
           echo "sha256=$CERT_FMT" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
-          name: sadiq-al-muslim-v1.4.15-apk
+          name: sadiq-al-muslim-v1.4.16-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.4.15
+      - name: Create GitHub release v1.4.16
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > release-notes.md <<'EOF'
-          الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 20).
+          الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 21).
 
           الجديد في هذا الإصدار:
-          - تبويب التجويد يعرض السورة كاملة (بلا حدّ ٤٠ آية)، وتلوين التجويد يعمل الآن في الوضع النصي ويحترم مفتاح الإعدادات.
-          - تسجيل قراءة اليوم من مصدر واحد: زر − يحذف آخر صفحة سُجّلت، ولا ملء تلقائي من الصفحة ١.
-          - مؤقت النوم يتوقف أثناء الإيقاف المؤقت ويستأنف مع التشغيل، مع خيار جديد «إيقاف عند نهاية السورة».
-          - الوضع الداكن يعتّم صفحة المصحف، وتكبير بإصبعين على الصفحة، وعرض صفحتين متجاورتين في الوضع الأفقي (اختياري).
-          - تكرار بلا نهاية (∞)، وتكرار القائمة كلها، وتمرير تلقائي صامت وإبقاء الشاشة مضيئة أثناء القراءة.
-          - سور مفضلة وقوائم تشغيل مخصصة، ومعالج إعداد أولي من ٣ خطوات، وتذكير مسائي «لم تقرأ وردك بعد» ووقت تذكير ثانٍ.
-          - مشاركة آية كصورة من الوضع النصي وشاشة التفسير، ونسخة احتياطية (تصدير/استيراد) للعلامات والتقدم.
-          - آية اليوم دون اتصال تعرض آخر آية محفوظة مع وسم «آية الأمس»، وقائمة القرّاء الجزئية تُحفظ وتُظهر من غاب منها.
-          - استئناف السورة يُصفَّر عند إتمامها، ورسالة خطأ واضحة عند فشل حفظ سورة، وكل أزرار اللوحات بهدف لمس ٤٤px.
-          - إصلاحات: رقم الصفحة يقبل الأرقام الصحيحة فقط، وتكبير الصفحة مقيّد ٦٠–١٣٠٪، ومسار تشغيل MediaSession يمر عبر مسار التشغيل نفسه.
+          - زر «استمع» مباشر على صفحة السورة (وضع الصورة والوضع النصي): يشغّل السورة الحالية بالقارئ الافتراضي (المنشاوي افتراضياً) دون فتح قسم القرّاء.
+          - خمسة قرّاء جدد: الحصري والعفاسي وعبد الباسط (مرتل — لا مجوَّد) والغامدي والسديس — صاروا ١٠ قرّاء، كلهم بتوقيتات آيات موثّقة للبقرة.
+          - إصلاح: تكرار مستنفَد لم يعد يبقى مسلَّحاً بعد إيقاف النوم عند نهاية السورة.
+          - إصلاح: الصفحة المنفردة (١ و٦٠٤) في العرض المزدوج تستقر الآن في النصف الأيمن حسب هندسة العرض بدل المنتصف.
+          - أثناء جلب توقيتات الآيات يظهر «جارٍ تحميل توقيتات الآيات…» في المشغّل بدل الصمت؛ المهلة ٣٠ ثانية كما هي لئلا تنقطع الشبكات البطيئة.
+          - خطوة تثبيت Capacitor في سير العمل مثبَّتة بإصدارات القفل حرفياً مع حارس يفشل التشغيل إن تغيّر package-lock.json.
+          - ملاحظة: إقران صفحتي العرض المزدوج بالمصحف الورقي ما زال معلَّقاً على فحصٍ على الهاتف.
           - ملاحظة: دعم Android Auto غير ممكن من تطبيق Capacitor الويب (يحتاج خدمة وسائط أصلية) — لم يُبنَ ولم يُدَّعَ؛ أزرار سماعات البلوتوث تعمل عبر MediaSession.
           - ملاحظة: أزرار شاشة القفل تعمل ما دام التطبيق يعمل في الخلفية فقط — لا توجد خدمة أمامية (foreground service) تُبقي الصوت بعد إغلاق عملية التطبيق.
 
