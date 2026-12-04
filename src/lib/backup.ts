@@ -141,6 +141,29 @@ function validateKhatmaValue(value: unknown): void {
       throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي هدفاً يومياً غير صالح');
     }
   }
+  // (1.4.17) حقول خطة الختمة — تُرفَض القيم خارج النطاق بدل
+  // استعادتها صامتة كخطة وهمية.
+  if (rec.khatmaPlanDays !== undefined) {
+    const d = rec.khatmaPlanDays;
+    if (
+      typeof d !== 'number' ||
+      ![30, 60, 90, 180, 365].includes(d)
+    ) {
+      throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي مدة خطة غير صالحة');
+    }
+  }
+  if (rec.khatmaPlanStartedOn !== undefined) {
+    const s = rec.khatmaPlanStartedOn;
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي تاريخ بدء خطة غير صالح');
+    }
+  }
+  if (rec.khatmaPlanStartCompleted !== undefined) {
+    const c = rec.khatmaPlanStartCompleted;
+    if (typeof c !== 'number' || !Number.isInteger(c) || c < 0 || c > 604) {
+      throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي أساس خطة غير صالح');
+    }
+  }
 }
 
 function validateSettingsValue(value: unknown): void {
