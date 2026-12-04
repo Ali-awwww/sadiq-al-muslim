@@ -120,6 +120,12 @@ export interface KhatmaState {
   eveningNudgeTime?: string; // HH:MM
   /** سجل صفحات بترتيب الإضافة (162) — يحدد أي صفحة يحذفها −1. */
   pageLog?: Array<{ page: number; date: string }>;
+  /** خطة ختمة بالمدة (138): عدد أيام الخطة المختارة (30/60/90/180/365). */
+  khatmaPlanDays?: number;
+  /** تاريخ بدء الخطة YYYY-MM-DD. */
+  khatmaPlanStartedOn?: string;
+  /** الصفحات المنجزة عند بدء الخطة — أساس «المتوقع حتى اليوم». */
+  khatmaPlanStartCompleted?: number;
 }
 
 export interface AppSettings {
