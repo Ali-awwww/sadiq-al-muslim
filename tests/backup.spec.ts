@@ -109,6 +109,40 @@ describe('187 - backup export/import', () => {
     expect(() => parseBackupJson(badTheme)).toThrow(/مظهراً/);
   });
 
+  it('(1.4.17) rejects invalid khatma-plan fields, accepts a valid plan', () => {
+    const withPlan = (plan: Record<string, unknown>) =>
+      JSON.stringify({
+        formatVersion: 1,
+        app: 'sadiq-al-muslim',
+        exportedAt: new Date().toISOString(),
+        data: {
+          sadiq_khatma_v1: {
+            completedPages: [1],
+            dailyGoalPages: 4,
+            ...plan,
+          },
+        },
+      });
+    expect(() =>
+      parseBackupJson(withPlan({ khatmaPlanDays: 45 }))
+    ).toThrow(/مدة خطة/);
+    expect(() =>
+      parseBackupJson(withPlan({ khatmaPlanStartedOn: '03-12-2026' }))
+    ).toThrow(/تاريخ بدء خطة/);
+    expect(() =>
+      parseBackupJson(withPlan({ khatmaPlanStartCompleted: 605 }))
+    ).toThrow(/أساس خطة/);
+    expect(() =>
+      parseBackupJson(
+        withPlan({
+          khatmaPlanDays: 30,
+          khatmaPlanStartedOn: '2026-12-03',
+          khatmaPlanStartCompleted: 10,
+        })
+      )
+    ).not.toThrow();
+  });
+
   it('shareBackupFile returns false when file sharing is unsupported (never <a download>)', async () => {
     vi.stubGlobal('navigator', { canShare: undefined });
     expect(await shareBackupFile('{}')).toBe(false);
