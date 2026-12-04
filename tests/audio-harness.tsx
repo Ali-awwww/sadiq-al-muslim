@@ -111,14 +111,19 @@ export const MINSHAWI_RECITER: Reciter = {
  * fetch stub for playback tests: timings resolve immediately with the
  * 3-ayah fixture; surah text resolves with the 3-ayah fixture; anything
  * else rejects (offline). Pass `timingsDeferred` to hold the timings
- * request open (timings-progress test).
+ * request open (timings-progress test), `timingsReject` to make the
+ * timings fetch reject (1.4.17 reject-path test), or `surahReject`
+ * to make the surah-text fetch reject too (both sync sources dead).
  */
 export function installAudioFetch(opts?: {
   timingsDeferred?: { promise: Promise<Response>; resolve: (r: Response) => void };
+  timingsReject?: boolean;
+  surahReject?: boolean;
 }) {
   const fetchMock = async (url: string | URL, _init?: RequestInit): Promise<Response> => {
     const u = String(url);
     if (u.includes('ayat_timing')) {
+      if (opts?.timingsReject) throw new Error('timings offline');
       if (opts?.timingsDeferred) return opts.timingsDeferred.promise;
       return new Response(JSON.stringify(SURAH2_TIMINGS), {
         status: 200,
@@ -126,6 +131,7 @@ export function installAudioFetch(opts?: {
       });
     }
     if (u.includes('api.alquran.cloud/v1/surah/2/')) {
+      if (opts?.surahReject) throw new Error('surah offline');
       return new Response(
         JSON.stringify({ code: 200, data: { number: 2, ayahs: SURAH2_AYAH_TEXTS } }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
