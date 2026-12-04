@@ -31,7 +31,24 @@ export interface SurahWeightEntry {
   endRatio: number;
 }
 
-const memoryTimingsCache = new Map<string, AyahTimingSegment[]>();
+/**
+ * (1.4.17) ذاكرة توقيتات الآيات داخل الجلسة: التوقيتات بيانات
+ * ثابتة (لا تتغير بتغير السورة ولا القارئ)، فلا حاجة لإعادة جلبها
+ * كل بضع دقائق — لكن إدخالاً بلا انتهاء يبقى إلى الأبد داخل الجلسة.
+ * المهلة 24 ساعة، نفس سابقة `RECITER_CACHE_TTL_MS` في api.ts
+ * (قائمة القراء الثابتة أيضاً): بعدها يُسقَط الإدخال من الذاكرة
+ * ويُعاد التحقق — من IndexedDB أولاً (الطبقة الدائمة)، ومن الشبكة
+ * إن غاب من هناك. أي أن المهلة تحدّ إقامة الذاكرة، لا صلاحية
+ * البيانات نفسها.
+ */
+export const TIMINGS_MEMORY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface TimingsMemoryEntry {
+  data: AyahTimingSegment[];
+  savedAt: number;
+}
+
+const memoryTimingsCache = new Map<string, TimingsMemoryEntry>();
 
 const TIMINGS_FETCH_TIMEOUT_MS = 30000;
 
@@ -116,11 +133,18 @@ export async function fetchSurahAyahTimings(
 
   const cacheKey = `ayat_timing_v1_${safeMoshafId}_${safeSurah}`;
   const memHit = memoryTimingsCache.get(cacheKey);
-  if (memHit) return memHit;
+  if (memHit) {
+    const ageMs = Date.now() - memHit.savedAt;
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < TIMINGS_MEMORY_CACHE_TTL_MS) {
+      return memHit.data;
+    }
+    // منتهٍ: يُسقَط من الذاكرة ويُعاد التحقق من الطبقات أدناه.
+    memoryTimingsCache.delete(cacheKey);
+  }
 
   const idbHit = await idbGet<AyahTimingSegment[]>(cacheKey);
   if (Array.isArray(idbHit) && idbHit.length > 0) {
-    memoryTimingsCache.set(cacheKey, idbHit);
+    memoryTimingsCache.set(cacheKey, { data: idbHit, savedAt: Date.now() });
     return idbHit;
   }
 
@@ -132,7 +156,7 @@ export async function fetchSurahAyahTimings(
     const json: unknown = await res.json();
     const normalized = normalizeMp3QuranTimings(json);
     if (normalized.length > 0) {
-      memoryTimingsCache.set(cacheKey, normalized);
+      memoryTimingsCache.set(cacheKey, { data: normalized, savedAt: Date.now() });
       await idbSet(cacheKey, normalized);
     }
     return normalized;
