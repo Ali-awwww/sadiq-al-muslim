@@ -60,6 +60,21 @@ describe('audio api and helper functions', () => {
       });
     });
 
+    it('returns Husary (118) and Afasy (123) real samples (1.4.17, probed live)', () => {
+      // Probed live 2026-12-03: ayahs 1+2 return 206 audio/mpeg (full
+      // GET 200) for ar.husary and ar.alafasy on cdn.islamic.network.
+      expect(getAyahSampleAudio(118, 1)).toEqual({
+        url: 'https://cdn.islamic.network/quran/audio/128/ar.husary/1.mp3',
+        reciterName: 'محمود خليل الحصري',
+        isFallback: false,
+      });
+      expect(getAyahSampleAudio(123, 6236)).toEqual({
+        url: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/6236.mp3',
+        reciterName: 'مشاري العفاسي',
+        isFallback: false,
+      });
+    });
+
     it('returns fallback Minshawi sample for reciters 137, 81, 92, and unknown 999', () => {
       for (const reciterId of [137, 81, 92, 999]) {
         const result = getAyahSampleAudio(reciterId, 7);
@@ -68,6 +83,21 @@ describe('audio api and helper functions', () => {
           reciterName: 'محمد صديق المنشاوي',
           isFallback: true,
         });
+      }
+    });
+
+    it('returns fallback Minshawi sample for the remaining sample-less reciters (1.4.17)', () => {
+      // Probed live 2026-12-03: Dosari (92), Fares Abbad (81),
+      // AbdulBasit (51) and Sudais (54) return 403 on the CDN, and
+      // bin Humaid (137) / Ghamdi (30) have no audio edition at all —
+      // so all six keep the honest labelled fallback, never a fake URL.
+      for (const reciterId of [92, 81, 51, 54, 137, 30]) {
+        const result = getAyahSampleAudio(reciterId, 7);
+        expect(result.isFallback).toBe(true);
+        expect(result.url).toBe(
+          'https://cdn.islamic.network/quran/audio/128/ar.minshawi/7.mp3'
+        );
+        expect(result.reciterName).toBe('محمد صديق المنشاوي');
       }
     });
   });
