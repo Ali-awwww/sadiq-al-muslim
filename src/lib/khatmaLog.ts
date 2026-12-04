@@ -15,6 +15,15 @@
  * بعدها (لا يتغير العداد ولا المجموعة). −1 تحذف آخر صفحة سُجّلت
  * اليوم؛ وبلا سجل (بيانات قديمة) تحذف أكبر صفحة مكتملة — موثّق
  * كاحتياطي للبيانات السابقة على السجل فقط.
+ *
+ * (1.4.17) السجل يُحافَظ عليه دائماً منذ الآن: أي تغيير (+1/−1
+ * أو تبديل من القارئ) ينشئ السجل إن غاب. بدونه لا يمكن اشتقاق
+ * سلسلة القراءة (140) أبداً — فالسجل كان اختيارياً ولا شيء ينشئه
+ * (DEFAULT_KHATMA بلا pageLog وuseLocalStorage لا يدمج الافتراضي
+ * في بيانات مخزنة)، فبقي undefined لكل المستخدمين. الصفحات
+ * القديمة بلا تواريخ لا تُخمَّن أبداً: السلسلة تُحسب فقط من
+ * الأيام ذات الإدخالات، فتبدأ التراكم من أول تسجيل بعد هذا
+ * الإصدار.
  */
 import type { KhatmaState } from '../types/quran';
 
@@ -63,7 +72,6 @@ export function applyLogPages(
   lastReadPage: number
 ): KhatmaStateWithLog {
   const log = getPageLog(prev);
-  const hasLog = prev.pageLog !== undefined;
   const todayCount = prev.todayDate === today ? prev.pagesReadToday : 0;
   const nextSet = new Set(prev.completedPages);
 
@@ -72,53 +80,44 @@ export function applyLogPages(
     // لا صفحة غير مقروءة بعد آخر قراءة: لا ملء من الصفحة 1، ولا تغيير.
     if (page === null) return { ...prev, todayDate: today };
     nextSet.add(page);
-    const next: KhatmaStateWithLog = {
+    // (1.4.17) السجل يُنشأ هنا إن غاب — لا انتظار لبيانات قديمة.
+    return {
       ...prev,
       todayDate: today,
       pagesReadToday: todayCount + 1,
       completedPages: Array.from(nextSet).sort((a, b) => a - b),
+      pageLog: [...log, { page, date: today }],
     };
-    if (hasLog) next.pageLog = [...log, { page, date: today }];
-    return next;
   }
 
   if (delta < 0) {
     if (todayCount <= 0) return { ...prev, todayDate: today };
     // آخر صفحة سُجّلت اليوم (آخر إدخال في السجل بتاريخ اليوم).
     let removePage: number | null = null;
-    if (hasLog) {
-      for (let i = log.length - 1; i >= 0; i--) {
-        if (log[i].date === today) {
-          removePage = log[i].page;
-          break;
-        }
+    for (let i = log.length - 1; i >= 0; i--) {
+      if (log[i].date === today) {
+        removePage = log[i].page;
+        break;
       }
-      // سجل موجود ولا صفحة سُجّلت اليوم: احتياطياً تُحذف أكبر صفحة
-      // مكتملة (كما في البيانات القديمة) حتى يبقى العداد والمجموعة
-      // متناظرين — لا يُنقَص العداد وحده أبداً.
-      if (removePage === null) {
-        if (nextSet.size === 0) return { ...prev, todayDate: today };
-        removePage = Math.max(...nextSet);
-      }
-    } else {
-      // بيانات قديمة بلا سجل: أكبر صفحة مكتملة (الاحتياطي الموثّق).
+    }
+    // سجل فارغ (بيانات قديمة بلا سجل): احتياطياً تُحذف أكبر صفحة
+    // مكتملة حتى يبقى العداد والمجموعة متناظرين — لا يُنقَص
+    // العداد وحده أبداً.
+    if (removePage === null) {
       if (nextSet.size === 0) return { ...prev, todayDate: today };
       removePage = Math.max(...nextSet);
     }
     nextSet.delete(removePage);
-    const next: KhatmaStateWithLog = {
+    // يُحذف إدخال سجل الصفحة المحذوفة نفسها (أيّاً كان تاريخه)؛
+    // وسجلٌ فارغ يُحفَظ فارغاً ليبدأ التراكم من هنا.
+    const idx = log.findIndex((e) => e.page === removePage);
+    return {
       ...prev,
       todayDate: today,
       pagesReadToday: todayCount - 1,
       completedPages: Array.from(nextSet).sort((a, b) => a - b),
+      pageLog: idx >= 0 ? [...log.slice(0, idx), ...log.slice(idx + 1)] : log,
     };
-    if (hasLog) {
-      // يُحذف إدخال سجل الصفحة المحذوفة نفسها (أيّاً كان تاريخه).
-      const idx = log.findIndex((e) => e.page === removePage);
-      next.pageLog =
-        idx >= 0 ? [...log.slice(0, idx), ...log.slice(idx + 1)] : log;
-    }
-    return next;
   }
 
   return prev;
@@ -132,16 +131,14 @@ export function markPageCompleted(
 ): KhatmaStateWithLog {
   if (prev.completedPages.includes(page)) return prev;
   const todayCount = prev.todayDate === today ? prev.pagesReadToday : 0;
-  const next: KhatmaStateWithLog = {
+  return {
     ...prev,
     todayDate: today,
     pagesReadToday: todayCount + 1,
     completedPages: [...prev.completedPages, page].sort((a, b) => a - b),
+    // (1.4.17) السجل يُنشأ هنا إن غاب.
+    pageLog: [...getPageLog(prev), { page, date: today }],
   };
-  if (prev.pageLog !== undefined) {
-    next.pageLog = [...getPageLog(prev), { page, date: today }];
-  }
-  return next;
 }
 
 /** يلغي تمييز صفحة كمقروءة (من قارئ المصحف) مع حذف إدخال سجلها. */
@@ -152,17 +149,13 @@ export function unmarkPageCompleted(
 ): KhatmaStateWithLog {
   if (!prev.completedPages.includes(page)) return prev;
   const todayCount = prev.todayDate === today ? prev.pagesReadToday : 0;
-  const next: KhatmaStateWithLog = {
+  const log = getPageLog(prev);
+  const idx = log.findIndex((e) => e.page === page);
+  return {
     ...prev,
     todayDate: today,
     pagesReadToday: Math.max(0, todayCount - 1),
     completedPages: prev.completedPages.filter((p) => p !== page),
+    pageLog: idx >= 0 ? [...log.slice(0, idx), ...log.slice(idx + 1)] : log,
   };
-  if (prev.pageLog !== undefined) {
-    const log = getPageLog(prev);
-    const idx = log.findIndex((e) => e.page === page);
-    next.pageLog =
-      idx >= 0 ? [...log.slice(0, idx), ...log.slice(idx + 1)] : log;
-  }
-  return next;
 }
