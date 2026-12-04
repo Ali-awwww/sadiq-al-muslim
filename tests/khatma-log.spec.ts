@@ -112,4 +112,27 @@ describe('162 - single source of truth for today\'s reading', () => {
     expect(countPagesReadToday(s, TODAY)).toBe(0);
     expect(countPagesReadToday(s, '2026-12-01')).toBe(3);
   });
+
+  it('(1.4.17) a legacy state without a log gains one on its first +1, so the streak (140) can accrue', () => {
+    // Before 1.4.17 nothing ever created pageLog (DEFAULT_KHATMA has
+    // none, useLocalStorage does not merge defaults) — the streak
+    // would have stayed 0 forever. The log starts here; old pages
+    // are never back-dated.
+    const s = base({ completedPages: [5], pagesReadToday: 1 });
+    expect(s.pageLog).toBeUndefined();
+    const next = applyLogPages(s, 1, TODAY, 5);
+    expect(next.completedPages).toEqual([5, 6]);
+    expect(next.pageLog).toEqual([{ page: 6, date: TODAY }]);
+    // And a reader toggle does the same.
+    const marked = markPageCompleted(base({ completedPages: [] }), 12, TODAY);
+    expect(marked.pageLog).toEqual([{ page: 12, date: TODAY }]);
+  });
+
+  it('(1.4.17) -1 on legacy data still removes the largest page, and leaves an empty log behind', () => {
+    const s = base({ completedPages: [2, 9, 4], pagesReadToday: 2 });
+    const next = applyLogPages(s, -1, TODAY, 9);
+    expect(next.completedPages).toEqual([2, 4]);
+    expect(next.pagesReadToday).toBe(1);
+    expect(next.pageLog).toEqual([]);
+  });
 });
