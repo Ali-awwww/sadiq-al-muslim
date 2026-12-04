@@ -99,6 +99,14 @@ export function repeatCheckOutcome(params: {
   weights: SurahWeightEntry[];
   durationSeconds: number;
   currentTimeSec: number;
+  /**
+   * (1.4.17) حافة N2: true عند `ended` فقط — المسار انتهى فلا حدود
+   * توقيت/أوزان ستظهر بعد الآن. تكرار محدود مسلَّح بلا حدود ميتٌ
+   * عملياً (لا يمكن أن يعيد التشغيل أبداً لهذا المسار) فيُعامل
+   * كمستنفَد ليُلغى بدل بقائه مسلَّحاً بـ playsDone قديمة.
+   * اللانهائي لا يُلغى أبداً، وبلا تكرار لا شيء يتغير.
+   */
+  atTrackEnd?: boolean;
 }): RepeatCheckOutcome {
   if (!params.repeat) return 'inactive';
   const bounds = getAyahRangeBounds({
@@ -109,7 +117,14 @@ export function repeatCheckOutcome(params: {
     weights: params.weights,
     durationSeconds: params.durationSeconds,
   });
-  if (!bounds) return 'inactive';
+  if (!bounds) {
+    // أثناء التشغيل (لا atTrackEnd) تبقى 'inactive': قد تصل
+    // التوقيتات/الأوزان بعد — إلغاء التكرار حينها سابق لأوانه.
+    if (params.atTrackEnd && !isInfiniteRepeat(params.repeat.settings.count)) {
+      return 'exhausted';
+    }
+    return 'inactive';
+  }
   if (!hasReachedRangeEnd(params.currentTimeSec, bounds.endSec)) return 'inactive';
   const done = params.repeat.playsDone + 1;
   return shouldRepeatAgain(done, params.repeat.settings.count) ? 'loop' : 'exhausted';
