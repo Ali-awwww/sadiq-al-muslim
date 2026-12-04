@@ -26,6 +26,17 @@ describe('F5 - solo spread page placement', () => {
     expect(getSpreadPair(604)).toEqual({ right: 604, left: null });
   });
 
+  it('(1.4.17, item e) any page above 604 clamps to solo 604 — verified correct, no code change', () => {
+    // Research + review confirmed the clamp; this pins it so a
+    // future refactor cannot silently turn >604 into a broken pair.
+    expect(getSpreadPair(605)).toEqual({ right: 604, left: null });
+    expect(getSpreadPair(999)).toEqual({ right: 604, left: null });
+    const spread = calculateSpreadScale(viewport);
+    expect(spreadSoloSpacerWidthPx(spread, getSpreadPair(700))).toBe(
+      spread.scaledWidth
+    );
+  });
+
   it('paired pages need no spacer', () => {
     const spread = calculateSpreadScale(viewport);
     expect(spreadSoloSpacerWidthPx(spread, getSpreadPair(2))).toBe(0);
