@@ -14,7 +14,19 @@ import {
   loadLastAyahOfDay,
   saveLastAyahOfDay,
 } from '../lib/ayahOfDay';
-import { applyLogPages } from '../lib/khatmaLog';
+import { applyLogPages, getPageLog } from '../lib/khatmaLog';
+import {
+  KHATMA_PLAN_DAYS,
+  applyKhatmaPlan,
+  clearKhatmaPlan,
+  getKhatmaPlanStatus,
+  planDailyPages,
+} from '../lib/khatmaPlan';
+import {
+  computeJuzCompletion,
+  computeReadingStreak,
+  getJuzStartPages,
+} from '../lib/khatmaStats';
 import {
   cancelEveningNudge,
   isNativePlatform,
@@ -30,7 +42,7 @@ import {
   toArabicDigits,
 } from '../lib/arabic';
 import { shareAyahAsImage } from '../lib/shareImage';
-import type { Ayah, KhatmaState, LastReadPosition } from '../types/quran';
+import type { Ayah, KhatmaState, LastReadPosition, QuranMeta } from '../types/quran';
 
 interface KhatmaViewProps {
   khatma: KhatmaState;
@@ -38,6 +50,8 @@ interface KhatmaViewProps {
   lastRead: LastReadPosition | null;
   onJumpToPage: (page: number, highlightAyahGlobal?: number) => void;
   isDark: boolean;
+  /** الـ meta لاشتقاق بدايات الأجزاء؛ بلا meta يُستخدم جدول المصحف المدني. */
+  meta?: QuranMeta | null;
 }
 
 export function KhatmaView({
@@ -46,6 +60,7 @@ export function KhatmaView({
   lastRead,
   onJumpToPage,
   isDark,
+  meta,
 }: KhatmaViewProps) {
   const [ayahOfDay, setAyahOfDay] = useState<Ayah | null>(null);
   const [ayahLoading, setAyahLoading] = useState(true);
@@ -77,6 +92,17 @@ export function KhatmaView({
 
   const wirdStartPage = lastRead?.page ?? 1;
   const wirdEndPage = Math.min(604, wirdStartPage + Math.max(1, khatma.dailyGoalPages) - 1);
+
+  // (1.4.17) خطة الختمة (138): المنتقي يضبط الهدف اليومي القائم؛
+  // الحالة هنا عرضٌ لخطة محفوظة لا نظام هدف ثانٍ.
+  const planStatus = getKhatmaPlanStatus(khatma, today);
+  // (1.4.17) السلسلة وخريطة الأجزاء (140): اشتقاق من السجل
+  // والصفحات المنجزة — بلا مخزن جديد وبلا تتبّع دقائق.
+  const streak = computeReadingStreak(getPageLog(khatma), today);
+  const juzMap = computeJuzCompletion(
+    khatma.completedPages,
+    getJuzStartPages(meta)
+  );
 
   const loadAyahOfDay = useCallback(async () => {
     setAyahLoading(true);
@@ -478,12 +504,14 @@ export function KhatmaView({
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateKhatma((prev) => ({
-                    ...prev,
-                    completedPages: [],
-                    pagesReadToday: 0,
-                    todayDate: today,
-                  }));
+                  onUpdateKhatma((prev) =>
+                    clearKhatmaPlan({
+                      ...prev,
+                      completedPages: [],
+                      pagesReadToday: 0,
+                      todayDate: today,
+                    })
+                  );
                   setConfirmResetOpen(false);
                 }}
                 className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700"
@@ -501,6 +529,141 @@ export function KhatmaView({
           </div>
         </div>
       )}
+
+      {/* خطة الختمة بالمدة (138): المنتقي يشتق الورد اليومي من
+          المتبقي ويضبط الهدف القائم — لا نظام هدف ثانٍ. */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-black dark:text-white">خطة الختمة</h2>
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            اختر مدة تُشتق منها صفحاتك اليومية من الصفحات المتبقية
+          </p>
+        </div>
+        <div className="grid grid-cols-5 gap-2">
+          {KHATMA_PLAN_DAYS.map((days) => {
+            const pages = planDailyPages(remainingPages, days);
+            const selected = khatma.khatmaPlanDays === days;
+            return (
+              <button
+                key={days}
+                type="button"
+                aria-pressed={selected}
+                onClick={() =>
+                  onUpdateKhatma((prev) => applyKhatmaPlan(prev, days, today))
+                }
+                className={`min-h-[56px] rounded-xl px-1 py-2 text-center transition-colors ${
+                  selected
+                    ? 'bg-black text-white dark:bg-white dark:text-black'
+                    : 'border border-neutral-200 text-black dark:border-neutral-800 dark:text-white'
+                }`}
+              >
+                <span className="block text-xs font-bold tabular-nums">
+                  {toArabicDigits(days)} يوماً
+                </span>
+                <span className="mt-0.5 block text-[11px] tabular-nums opacity-70">
+                  {pages > 0
+                    ? `${toArabicDigits(pages)} صفحة/يوم`
+                    : 'مكتملة'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {planStatus && (
+          <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-4 space-y-1 text-xs text-neutral-600 dark:text-neutral-300">
+            {planStatus.isComplete ? (
+              <p className="font-bold text-black dark:text-white">
+                اكتملت الختمة — تقبّل الله منك.
+              </p>
+            ) : (
+              <>
+                <p className="tabular-nums">
+                  اليوم {toArabicDigits(planStatus.daysElapsed + 1)} من{' '}
+                  {toArabicDigits(planStatus.planDays)} · بقي{' '}
+                  {toArabicDigits(planStatus.daysLeft)} يوماً
+                </p>
+                <p className="tabular-nums">
+                  المتوقع حتى اليوم: {toArabicDigits(planStatus.expectedPages)}{' '}
+                  صفحة · أنجزت: {toArabicDigits(planStatus.actualPages)} صفحة
+                </p>
+                <p className="tabular-nums">
+                  {planStatus.pagesDiff > 0
+                    ? `متقدم على الخطة بـ ${toArabicDigits(planStatus.pagesDiff)} صفحة`
+                    : planStatus.pagesDiff < 0
+                      ? `متأخر عن الخطة بـ ${toArabicDigits(-planStatus.pagesDiff)} صفحة`
+                      : 'على الخطة تماماً'}
+                </p>
+                <p className="font-bold text-black dark:text-white tabular-nums">
+                  {planStatus.isOverdue
+                    ? `انتهت مدة الخطة — بقي ${toArabicDigits(604 - planStatus.actualPages)} صفحة`
+                    : `للحاق بالخطة: ${toArabicDigits(planStatus.dailyNeeded)} صفحة/يوم`}
+                </p>
+              </>
+            )}
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => onUpdateKhatma((prev) => clearKhatmaPlan(prev))}
+                className="text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+              >
+                إلغاء الخطة
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* سلسلة القراءة وخريطة الأجزاء (140): اشتقاق من السجل
+          والصفحات المنجزة — بلا دقائق (تُفصَل لبند لاحق). */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-black dark:text-white">
+            سلسلة القراءة وخريطة الأجزاء
+          </h2>
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            {streak.current > 0
+              ? `سلسلة القراءة: ${toArabicDigits(streak.current)} يوماً متتالية · أطول سلسلة: ${toArabicDigits(streak.longest)} يوماً`
+              : 'لا سلسلة بعد — اقرأ صفحة اليوم لتبدأ سلسلتك'}
+          </p>
+        </div>
+        <div className="grid grid-cols-5 gap-2">
+          {juzMap.map((j) => {
+            const label =
+              j.status === 'complete'
+                ? 'مكتمل'
+                : j.status === 'partial'
+                  ? `${toArabicDigits(j.donePages)} من ${toArabicDigits(j.totalPages)} صفحة`
+                  : 'لم يبدأ';
+            return (
+              <button
+                key={j.juz}
+                type="button"
+                onClick={() => onJumpToPage(j.startPage)}
+                aria-label={`الجزء ${toArabicDigits(j.juz)} — ${label}`}
+                className={`min-h-[56px] rounded-xl border px-1 py-2 text-center transition-colors ${
+                  j.status === 'complete'
+                    ? 'border-transparent bg-black text-white dark:bg-white dark:text-black'
+                    : j.status === 'partial'
+                      ? 'border-neutral-500 bg-neutral-100 text-black dark:border-neutral-400 dark:bg-neutral-900 dark:text-white'
+                      : 'border-neutral-200 text-neutral-500 dark:border-neutral-800 dark:text-neutral-400'
+                }`}
+              >
+                <span className="block text-xs font-bold tabular-nums">
+                  الجزء {toArabicDigits(j.juz)}
+                </span>
+                <span className="mt-0.5 block text-[11px] tabular-nums opacity-70">
+                  {j.status === 'complete'
+                    ? 'مكتمل'
+                    : `${toArabicDigits(j.donePages)}/${toArabicDigits(j.totalPages)}`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          انقر أي جزء للانتقال إلى أول صفحة فيه.
+        </p>
+      </section>
 
       {/* Daily Wird & Browser Notification Reminder */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6 space-y-4">
