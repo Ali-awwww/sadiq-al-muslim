@@ -143,6 +143,31 @@ export function getTodayDateString(): string {
 }
 
 /**
+ * (1.4.17) رقم اليوم لمفتاح تاريخ YYYY-MM-DD — عدد الأيام منذ
+ * 1970-01-01 (UTC)، لحساب الفروق بين التواريخ بالتقويم لا
+ * بالمللي ثانية. يرجع null لأي مفتاح غير صالح (شهر/يوم وهمي
+ * أيضاً، عبر فحص الذهاب والإياب بـ Date.UTC).
+ */
+export function dateKeyToDayNumber(dateKey: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey ?? '');
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const ms = Date.UTC(y, m - 1, d);
+  const check = new Date(ms);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return Math.floor(ms / 86_400_000);
+}
+
+/**
  * Deterministic global Ayah number (1..6236) based on the current calendar date.
  */
 export function getDeterministicAyahOfDayNumber(dateStr = getTodayDateString()): number {
