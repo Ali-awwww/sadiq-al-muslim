@@ -33,8 +33,8 @@ function installWindowStub() {
 const LATEST_PAYLOAD = [
   {
     repo: 'sadiq-al-muslim',
-    tag: 'v1.4.17',
-    apkUrl: 'https://example.com/sadiq-al-muslim-v1.4.17.apk',
+    tag: 'v1.4.18',
+    apkUrl: 'https://example.com/sadiq-al-muslim-v1.4.18.apk',
     body: 'إصلاحات وتحسينات',
   },
 ];
@@ -135,8 +135,8 @@ describe('updateCheck - checkUpdateForLaunch', () => {
   it('returns the update on a successful fetch, then nothing more today', async () => {
     mockFetchSuccess();
     const first = await checkUpdateForLaunch();
-    expect(first?.version).toBe('1.4.17');
-    expect(first?.apkUrl).toContain('v1.4.17');
+    expect(first?.version).toBe('1.4.18');
+    expect(first?.apkUrl).toContain('v1.4.18');
     // Second launch the same day: already checked today.
     const second = await checkUpdateForLaunch();
     expect(second).toBeNull();
@@ -150,7 +150,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
         json: async () => [
           {
             repo: 'sadiq-al-muslim',
-            tag: 'v1.4.16',
+            tag: 'v1.4.17',
             apkUrl: 'https://example.com/app.apk',
             body: '',
           },
@@ -168,12 +168,12 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     // Connection returns later the same day: the check runs again.
     mockFetchSuccess();
     const retry = await checkUpdateForLaunch();
-    expect(retry?.version).toBe('1.4.17');
+    expect(retry?.version).toBe('1.4.18');
   });
 
   it('returns null when the update was dismissed for today', async () => {
     mockFetchSuccess();
-    dismissUpdateForToday('1.4.17');
+    dismissUpdateForToday('1.4.18');
     expect(await checkUpdateForLaunch()).toBeNull();
   });
 });
