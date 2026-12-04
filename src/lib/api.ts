@@ -17,6 +17,10 @@ export const QURAN_COM_TAFSIR_BASE = 'https://api.quran.com/api/v4/tafsirs';
 export const AYAH_SAMPLE_AUDIO_BASES: Record<number, { url: string; name: string }> = {
   112: { url: 'https://cdn.islamic.network/quran/audio/128/ar.minshawi', name: 'محمد صديق المنشاوي' },
   109: { url: 'https://cdn.islamic.network/quran/audio/128/ar.muhammadayyoub', name: 'محمد أيوب' },
+  // (1.4.17) الحصري والعفاسي — تحققنا حياً 2026-12-03: الآيتان 1 و2
+  // تردان 206 audio/mpeg (والجلب الكامل 200) من cdn.islamic.network.
+  118: { url: 'https://cdn.islamic.network/quran/audio/128/ar.husary', name: 'محمود خليل الحصري' },
+  123: { url: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy', name: 'مشاري العفاسي' },
 };
 
 export const DEFAULT_AYAH_SAMPLE_FALLBACK = {
@@ -418,11 +422,15 @@ export function getSurahAudioUrl(moshaf: Moshaf, surahNumber: number): string {
 
 /**
  * عينة صوتية للآية من cdn.islamic.network.
- * تتوفر العينات لقارئين فقط (112 المنشاوي، 109 محمد أيوب)؛ لبقية القراء
- * يُرجَع صوت المنشاوي كبديل مع `isFallback: true` حتى يعرض المشغّل
- * بصراحة أنها عينة بديلة، بدل إيهام المستخدم بأنه يسمع قارئه المختار.
- * (تحقّقنا 2026-12-02: معرّفات ياسر الدوسري وفارس عباد وأحمد طالب بن حميد
- * غير موجودة على cdn.islamic.network — أرجعت 403 — فلا إضافة تافهة لها.)
+ * تتوفر العينات لأربعة قرّاء (112 المنشاوي، 109 محمد أيوب، 118
+ * الحصري، 123 العفاسي)؛ لبقية القراء يُرجَع صوت المنشاوي كبديل
+ * مع `isFallback: true` حتى يعرض المشغّل بصراحة أنها عينة بديلة،
+ * بدل إيهام المستخدم بأنه يسمع قارئه المختار.
+ * (تحقّقنا 2026-12-03: ياسر الدوسري وفارس عباد وعبد الباسط
+ * والسديس أرجعوا 403 على cdn.islamic.network — حتى برأس عادي
+ * بلا Range — فلا عينة لهم هناك؛ وأحمد طالب بن حميد وسعد
+ * الغامدي لا إصدار صوتي لهما أصلاً في alquran.cloud، فلا معرّف
+ * يُفحص. لا عينة مُدّعاة لأيٍّ من الستة.)
  */
 export function getAyahSampleAudio(reciterId: number, globalAyahNumber: number): { url: string; reciterName: string; isFallback: boolean } {
   const info = AYAH_SAMPLE_AUDIO_BASES[reciterId];
