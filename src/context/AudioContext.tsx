@@ -366,7 +366,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
    * إلى الآية التالية.
    */
   const handleRepeatCheck = useCallback(
-    (currentTimeSec: number): boolean => {
+    (currentTimeSec: number, atTrackEnd = false): boolean => {
       const rep = repeatRef.current;
       const audio = audioRef.current;
       if (!rep || !audio) return false;
@@ -377,6 +377,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         weights: weightsRef.current,
         durationSeconds: duration,
         currentTimeSec,
+        atTrackEnd,
       });
       if (outcome === 'inactive') return false;
       if (outcome === 'exhausted') {
@@ -478,49 +479,58 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       // لآية يبقى معلَّقاً حتى تكتمل، فيرى المستخدم الانتظار بدل صمت.
       setIsSyncLoading(true);
 
-      const timingPromise = track.moshafId
-        ? fetchSurahAyahTimings(track.moshafId, track.surahNumber)
-        : Promise.resolve<AyahTimingSegment[]>([]);
+      // (1.4.17) try/finally: مهما حدث داخل الانتظار — رفض، خطأ
+      // في معالج .then، أو مسار أحدث — علم التحميل يُمسح لمساره
+      // هو فقط. الوعدان أنفسهما لا يرفضان عملياً (التوقيتات ترجع []
+      // عند الخطأ، والأوزان لها .catch)، لكن العلم لا يجوز أن يعلق
+      // على مسارٍ لن يعود أبداً.
+      try {
+        const timingPromise = track.moshafId
+          ? fetchSurahAyahTimings(track.moshafId, track.surahNumber)
+          : Promise.resolve<AyahTimingSegment[]>([]);
 
-      const weightsPromise = fetchSurahUthmani(track.surahNumber)
-        .then(({ data }) => buildSurahWeightEntries(data.ayahs))
-        .catch(() => [] as SurahWeightEntry[]);
+        const weightsPromise = fetchSurahUthmani(track.surahNumber)
+          .then(({ data }) => buildSurahWeightEntries(data.ayahs))
+          .catch(() => [] as SurahWeightEntry[]);
 
-      const [timings, weights] = await Promise.all([
-        timingPromise.then((res) => {
-          if (playbackTokenRef.current === token) {
-            timingsRef.current = res;
-            timingsReadyRef.current = true;
-            setSurahTimings(res);
-            if (res.length > 0) {
-              tryApplyPendingSeek();
+        const [timings, weights] = await Promise.all([
+          timingPromise.then((res) => {
+            if (playbackTokenRef.current === token) {
+              timingsRef.current = res;
+              timingsReadyRef.current = true;
+              setSurahTimings(res);
+              if (res.length > 0) {
+                tryApplyPendingSeek();
+              }
             }
-          }
-          return res;
-        }),
-        weightsPromise.then((res) => {
-          if (playbackTokenRef.current === token) {
-            weightsRef.current = res;
-            weightsReadyRef.current = true;
-            setSurahAyahWeights(res);
-          }
-          return res;
-        }),
-      ]);
+            return res;
+          }),
+          weightsPromise.then((res) => {
+            if (playbackTokenRef.current === token) {
+              weightsRef.current = res;
+              weightsReadyRef.current = true;
+              setSurahAyahWeights(res);
+            }
+            return res;
+          }),
+        ]);
 
-      // مسار أحدث تولّى الحالة الآن — لا نمسّ علم التحميل.
-      if (playbackTokenRef.current !== token) return;
-      setIsSyncLoading(false);
+        // مسار أحدث تولّى الحالة الآن — لا نمسّ علم التحميل.
+        if (playbackTokenRef.current !== token) return;
 
-      if (timings.length === 0 && weights.length === 0) {
-        // Nothing available to seek by; unmute cleanly
-        pendingSeekRef.current = null;
-        setPendingTargetAyah(null);
-        safeUnmute();
-        return;
+        if (timings.length === 0 && weights.length === 0) {
+          // Nothing available to seek by; unmute cleanly
+          pendingSeekRef.current = null;
+          setPendingTargetAyah(null);
+          safeUnmute();
+          return;
+        }
+
+        tryApplyPendingSeek();
+      } finally {
+        // مسار أحدث يملك العلم الآن — لا نمسّه.
+        if (playbackTokenRef.current === token) setIsSyncLoading(false);
       }
-
-      tryApplyPendingSeek();
     },
     [safeUnmute, tryApplyPendingSeek]
   );
@@ -1021,12 +1031,16 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       // handleRepeatCheck، فبقي تكرارٌ مستنفَد مسلَّحاً بـ playsDone
       // قديمة؛ يُلغى هنا قبل العودة، كما يفعل handleRepeatCheck
       // نفسه في مسار 'next'/'stop-end'.
+      // (1.4.17) حافة N2: atTrackEnd لأن المسار انتهى — تكرار محدود
+      // بلا حدود يُعامل كمستنفَد (انظر repeatCheckOutcome) فيُلغى
+      // في فرع النوم أيضاً بدل بقائه مسلَّحاً.
       const repeatOutcome = repeatCheckOutcome({
         repeat: repeatRef.current,
         timings: timingsRef.current,
         weights: weightsRef.current,
         durationSeconds: Number.isFinite(audio.duration) ? audio.duration : 0,
         currentTimeSec: audio.duration,
+        atTrackEnd: true,
       });
       const decision = decideOnEnded({
         sleepEndOfSurah: sleepEndOfSurahRef.current,
@@ -1043,7 +1057,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       // تكرار نشط على آخر آية: أعد التشغيل بدل الانتقال للسورة التالية.
       // عند اكتمال العدد يُستدعى أيضًا ليُلغي التكرار كما كان يفعل
       // قبل الانتقال — ثم يكمل القرار 'next' أو 'stop-end'.
-      if (handleRepeatCheck(audio.duration)) return;
+      if (handleRepeatCheck(audio.duration, true)) return;
       // 176: الانتقال للسورة التالية، أو الالتفاف لأول القائمة.
       if (decision === 'next') {
         playNext();
