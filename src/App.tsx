@@ -45,6 +45,10 @@ const DEFAULT_KHATMA: KhatmaState = {
   pagesReadToday: 0,
   reminderEnabled: false,
   reminderTime: '08:00',
+  // (1.4.17) السجل يُنشأ منذ البدء لتشغيلات جديدة — لسلسلة
+  // القراءة (140)؛ البيانات المخزنة القديمة ينشئه لها أول
+  // تغيير في khatmaLog.ts.
+  pageLog: [],
 };
 
 function AppShell() {
@@ -411,6 +415,7 @@ function AppShell() {
           lastRead={lastRead}
           onJumpToPage={handleJumpToPageFromKhatma}
           isDark={isDark}
+          meta={meta}
         />
       )}
 
