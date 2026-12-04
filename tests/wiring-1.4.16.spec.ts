@@ -72,10 +72,10 @@ describe('1.4.16 wiring guards', () => {
     expect(wf).not.toContain('@capacitor/local-notifications@^8');
     expect(wf).toContain('--no-save');
     expect(wf).toContain('package-lock.json changed during the capacitor install');
-    expect(wf).toContain('v1.4.16');
-    expect(wf).not.toContain('v1.4.15');
-    expect(wf).toContain('versionCode 21');
-    expect(wf).not.toContain('versionCode 20');
+    expect(wf).toContain('v1.4.17');
+    expect(wf).not.toContain('v1.4.16');
+    expect(wf).toContain('versionCode 22');
+    expect(wf).not.toContain('versionCode 21');
   });
 
   it('no HIFZ anywhere in src (repeat is listening-review, not a test)', () => {
