@@ -35,9 +35,11 @@ describe('1.4.16 wiring guards', () => {
     expect(read('src/components/RecitersView.tsx')).toContain('المفضلة وقوائم التشغيل');
   });
 
-  it('N2: the stop-sleep branch clears an exhausted repeat', () => {
+  it("N2: the stop-sleep branch clears an exhausted repeat (N3, 1.4.18: 'loop' too)", () => {
     const ctx = read('src/context/AudioContext.tsx');
-    expect(ctx).toContain("if (repeatOutcome === 'exhausted') clearRepeat();");
+    expect(ctx).toContain(
+      "if (repeatOutcome === 'exhausted' || repeatOutcome === 'loop') clearRepeat();"
+    );
   });
 
   it('timings progress: isSyncLoading is exposed and shown in MiniPlayer', () => {
@@ -72,10 +74,10 @@ describe('1.4.16 wiring guards', () => {
     expect(wf).not.toContain('@capacitor/local-notifications@^8');
     expect(wf).toContain('--no-save');
     expect(wf).toContain('package-lock.json changed during the capacitor install');
-    expect(wf).toContain('v1.4.17');
-    expect(wf).not.toContain('v1.4.16');
-    expect(wf).toContain('versionCode 22');
-    expect(wf).not.toContain('versionCode 21');
+    expect(wf).toContain('v1.4.18');
+    expect(wf).not.toContain('v1.4.17');
+    expect(wf).toContain('versionCode 23');
+    expect(wf).not.toContain('versionCode 22');
   });
 
   it('no HIFZ anywhere in src (repeat is listening-review, not a test)', () => {

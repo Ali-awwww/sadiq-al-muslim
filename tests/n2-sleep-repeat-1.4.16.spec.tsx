@@ -84,13 +84,16 @@ describe('N2 - exhausted repeat cleared on sleep stop at surah end', () => {
     expect(holder.current!.repeatPlaysDone).toBe(0);
   });
 
-  it('a live (non-exhausted) repeat survives the sleep stop and resumes', async () => {
+  // (1.4.18 N3 — SUPERSEDES the old expectation below: a live repeat
+  // no longer survives a sleep stop; the stop-sleep branch now clears
+  // 'loop' exactly like 'exhausted', so resuming does NOT continue it.)
+  it('a live (non-exhausted) repeat is cleared by the sleep stop (N3, 1.4.18)', async () => {
     const { holder, Probe } = makeProbe();
     renderProvider(<Probe />);
     const audio = await startSurah2(holder);
 
     // Repeat count 3, no loop done yet: at the end the outcome is 'loop',
-    // so sleep stops playback but the repeat itself is NOT exhausted.
+    // so sleep stops playback and the repeat itself is cleared too.
     act(() => {
       holder.current!.setRepeat({
         surahNumber: 2,
@@ -110,8 +113,8 @@ describe('N2 - exhausted repeat cleared on sleep stop at surah end', () => {
     await flush();
 
     expect(holder.current!.isPlaying).toBe(false);
-    // Not exhausted → still armed; resuming continues the repeat.
-    expect(holder.current!.repeatSettings).not.toBeNull();
+    // N3: loop cleared — the sleep stop leaves no repeat armed.
+    expect(holder.current!.repeatSettings).toBeNull();
     expect(holder.current!.repeatPlaysDone).toBe(0);
   });
 });

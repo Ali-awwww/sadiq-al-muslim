@@ -58,7 +58,10 @@ describe('1.4.17 wiring guards', () => {
     expect(view).toContain('getKhatmaPlanStatus');
     expect(view).toContain('KHATMA_PLAN_DAYS');
     const plan = read('src/lib/khatmaPlan.ts');
-    expect(plan).toContain('dailyGoalPages: planDailyPages(604 - completed, days)');
+    // (1.4.18 N2: on a completed khatma the derived goal is skipped
+    // and the previous goal kept — the derivation itself is unchanged.)
+    expect(plan).toContain('planDailyPages(remaining, days)');
+    expect(plan).toContain('remaining <= 0 ? prev.dailyGoalPages');
     // No second goal field anywhere in the khatma state.
     expect(read('src/types/quran.ts')).not.toContain('planGoalPages');
     expect(read('src/types/quran.ts')).not.toContain('dailyGoalPages2');
@@ -89,13 +92,13 @@ describe('1.4.17 wiring guards', () => {
     expect(api).toContain('isFallback: true');
   });
 
-  it('workflow: versions bumped to 1.4.17 / versionCode 22', () => {
+  it('workflow: versions bumped to 1.4.18 / versionCode 23', () => {
     const wf = read('.github/workflows/android-release.yml');
-    expect(wf).toContain('v1.4.17');
-    expect(wf).not.toContain('v1.4.16');
-    expect(wf).toContain('versionCode 22');
-    expect(wf).not.toContain('versionCode 21');
-    expect(wf).toContain('خطة ختمة');
+    expect(wf).toContain('v1.4.18');
+    expect(wf).not.toContain('v1.4.17');
+    expect(wf).toContain('versionCode 23');
+    expect(wf).not.toContain('versionCode 22');
+    expect(wf).toContain('خطة الختمة');
   });
 
   it('no HIFZ anywhere in the new/changed src files', () => {
