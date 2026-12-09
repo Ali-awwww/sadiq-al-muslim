@@ -1,5 +1,6 @@
 import { Check, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { UpdateInstallButton } from './UpdateInstallButton';
 import {
   DEFAULT_AYAH_SAMPLE_FALLBACK,
   ALQURAN_BASE,
@@ -593,16 +594,13 @@ export function SettingsView({
               </p>
             )}
             <div>
-              <button
-                type="button"
-                onClick={() =>
-                  window.open(latestUpdate.apkUrl, '_blank', 'noopener,noreferrer')
-                }
+              <UpdateInstallButton
+                apkUrl={latestUpdate.apkUrl}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-black"
               >
                 <span>تحديث</span>
                 <ExternalLink className="h-4 w-4 shrink-0" />
-              </button>
+              </UpdateInstallButton>
             </div>
           </div>
         )}

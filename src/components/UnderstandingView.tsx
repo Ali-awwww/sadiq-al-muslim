@@ -12,7 +12,9 @@ import {
   fetchIbnKathirByAyah,
   fetchSurahUthmani,
   fetchTafsir,
+  fetchTranslation,
   TAFSIR_EDITIONS,
+  TRANSLATION_EDITIONS,
 } from '../lib/api';
 import { stripLeadingBasmala, toArabicDigits } from '../lib/arabic';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
@@ -106,6 +108,16 @@ export function UnderstandingView({
             isHtml: true,
             editionName: res.data.resourceName || 'تفسير ابن كثير',
           });
+        } else if (editionId === 'en.sahih') {
+          // 143 (1.4.18): ترجمة إنجليزية — نص عادي فقط، موسومة
+          // «ترجمة» لا «تفسير»، بلا أي ميزة من ميزات التفسير.
+          const res = await fetchTranslation(surahNum, editionId);
+          const found = res.data.ayahs.find((a) => a.numberInSurah === ayahNum);
+          setTafsirContent({
+            text: found?.text || '',
+            isHtml: false,
+            editionName: 'ترجمة صحيح الدولية',
+          });
         } else {
           const res = await fetchTafsir(surahNum, editionId);
           const found = res.data.ayahs.find((a) => a.numberInSurah === ayahNum);
@@ -120,7 +132,9 @@ export function UnderstandingView({
         setTafsirError(
           err instanceof Error
             ? err.message
-            : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+            : editionId === 'en.sahih'
+              ? 'تعذّر تحميل الترجمة. تحقق من الاتصال بالإنترنت.'
+              : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
         );
       } finally {
         setTafsirLoading(false);
@@ -172,8 +186,11 @@ export function UnderstandingView({
   }, [tafsirContent]);
 
   const isLongText = (tafsirContent?.text?.length ?? 0) > 1000;
-  const currentEditionDef = TAFSIR_EDITIONS.find((e) => e.id === tafsirEdition);
+  const currentEditionDef =
+    TRANSLATION_EDITIONS.find((e) => e.id === tafsirEdition) ??
+    TAFSIR_EDITIONS.find((e) => e.id === tafsirEdition);
   const currentEditionLabel = currentEditionDef?.label ?? tafsirContent?.editionName ?? 'تفسير ابن كثير';
+  const isTranslationEdition = tafsirEdition === 'en.sahih';
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 pt-5 pb-8">
@@ -345,18 +362,27 @@ export function UnderstandingView({
                 onChange={(e) => setTafsirEdition(e.target.value)}
                 className="min-h-[44px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
               >
-                {TAFSIR_EDITIONS.map((ed) => (
-                  <option key={ed.id} value={ed.id}>
-                    {ed.label}
-                  </option>
-                ))}
+                <optgroup label="التفسير">
+                  {TAFSIR_EDITIONS.map((ed) => (
+                    <option key={ed.id} value={ed.id}>
+                      {ed.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="ترجمة">
+                  {TRANSLATION_EDITIONS.map((ed) => (
+                    <option key={ed.id} value={ed.id}>
+                      {ed.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
             {tafsirLoading ? (
               <div className="flex flex-col items-center justify-center py-12 gap-3 text-xs text-neutral-500">
                 <Loader2 className="h-5 w-5 animate-spin text-black dark:text-white" />
-                <span>جارٍ تحميل التفسير...</span>
+                <span>{isTranslationEdition ? 'جارٍ تحميل الترجمة...' : 'جارٍ تحميل التفسير...'}</span>
               </div>
             ) : tafsirError ? (
               <div className="flex flex-col items-center justify-center py-8 gap-3 text-center">
@@ -372,7 +398,9 @@ export function UnderstandingView({
               </div>
             ) : !tafsirContent?.text ? (
               <p className="text-sm text-neutral-500 dark:text-neutral-400 py-4 text-center">
-                لا يتوفر نص تفسير لهذه الآية.
+                {isTranslationEdition
+                  ? 'لا يتوفر نص ترجمة لهذه الآية.'
+                  : 'لا يتوفر نص تفسير لهذه الآية.'}
               </p>
             ) : (
               <div>
@@ -399,7 +427,7 @@ export function UnderstandingView({
                       onClick={() => setIsExpanded((prev) => !prev)}
                       className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-5 py-2 text-xs font-bold text-black dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                     >
-                      <span>{isExpanded ? 'عرض أقل' : 'عرض المزيد من التفسير'}</span>
+                      <span>{isExpanded ? 'عرض أقل' : isTranslationEdition ? 'عرض المزيد من الترجمة' : 'عرض المزيد من التفسير'}</span>
                     </button>
                   </div>
                 )}

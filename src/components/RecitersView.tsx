@@ -32,7 +32,7 @@ import {
   resolveJuzFromMeta,
   toArabicDigits,
 } from '../lib/arabic';
-import { cacheAndDownloadAudio, isAudioUrlCached } from '../lib/cache';
+import { cacheAndDownloadAudio, deleteCachedAudio, isAudioUrlCached } from '../lib/cache';
 import type { QuranMeta, Reciter, SurahReference } from '../types/quran';
 
 interface RecitersViewProps {
@@ -77,6 +77,8 @@ export function RecitersView({
   const cancelAlbumDownloadRef = useRef(false);
   // 166: رسالة خطأ واضحة عند فشل حفظ سورة واحدة (كالألبوم).
   const [singleDownloadError, setSingleDownloadError] = useState<string | null>(null);
+  // 132 (1.4.18): تأكيد حذف نسخة محفوظة — رابط السورة بانتظار التأكيد.
+  const [confirmDeleteUrl, setConfirmDeleteUrl] = useState<string | null>(null);
 
   // 179: السور المفضلة وقوائم التشغيل المخصصة (سور فقط).
   const [favourites, setFavourites] = useLocalStorage<number[]>(
@@ -239,6 +241,22 @@ export function RecitersView({
     } finally {
       setDownloadingUrl(null);
     }
+  };
+
+  // 132 (1.4.18): حذف النسخة المحفوظة من سورة واحدة فقط — من
+  // 'sadiq-audio-v1' + تحديث الحالة؛ بقية السور المحفوظة لا تُمسّ.
+  const handleDeleteCachedSurah = async (surah: SurahReference) => {
+    if (!activeMoshaf) return;
+    const url = getSurahAudioUrl(activeMoshaf, surah.number);
+    const deleted = await deleteCachedAudio(url);
+    if (deleted) {
+      setCachedUrls((prev) => {
+        const next = { ...prev };
+        delete next[url];
+        return next;
+      });
+    }
+    setConfirmDeleteUrl(null);
   };
 
   // 179: تشغيل أي قائمة سور (مفضلة أو مخصصة) بالقارئ الافتراضي،
@@ -617,6 +635,37 @@ export function RecitersView({
                         <Download className="h-4 w-4" />
                       )}
                     </button>
+                    {/* 132 (1.4.18): حذف النسخة المحفوظة من هذه السورة
+                        فقط — نقرة أولى تطلب التأكيد، والثانية تحذف. */}
+                    {isCached &&
+                      (confirmDeleteUrl === url ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCachedSurah(surah)}
+                            aria-label={`تأكيد حذف النسخة المحفوظة من سورة ${surah.name}`}
+                            className="flex h-11 min-h-[44px] items-center justify-center rounded-xl border border-red-300 bg-red-50 px-3 text-xs font-bold text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+                          >
+                            تأكيد الحذف
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteUrl(null)}
+                            className="flex h-11 min-h-[44px] items-center justify-center rounded-xl border border-neutral-200 px-3 text-xs font-bold text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
+                          >
+                            إلغاء
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUrl(url)}
+                          aria-label={`حذف النسخة المحفوظة من سورة ${surah.name}`}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 hover:bg-neutral-100 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      ))}
                   </div>
                 )}
               </div>
