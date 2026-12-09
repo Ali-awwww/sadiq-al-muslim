@@ -8,7 +8,7 @@
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.4.17';
+export const CURRENT_VERSION = '1.4.18';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */

@@ -53,9 +53,15 @@ export function applyKhatmaPlan(
   today: string
 ): KhatmaState {
   const completed = prev.completedPages.length;
+  const remaining = 604 - completed;
+  // N2 (REVIEW-1.4.17, 1.4.18): on an already-completed khatma the
+  // derived goal would be 0 — keep the previous daily goal instead
+  // of storing 0; the plan basis is still recorded (status: complete).
+  const dailyGoalPages =
+    remaining <= 0 ? prev.dailyGoalPages : planDailyPages(remaining, days);
   return {
     ...prev,
-    dailyGoalPages: planDailyPages(604 - completed, days),
+    dailyGoalPages,
     khatmaPlanDays: days,
     khatmaPlanStartedOn: today,
     khatmaPlanStartCompleted: completed,

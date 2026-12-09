@@ -903,6 +903,24 @@ export async function isAudioUrlCached(url: string): Promise<boolean> {
   }
 }
 
+/**
+ * يحذف ملف صوت سورة واحدة محفوظة من التخزين المؤقت للصوت
+ * ('sadiq-audio-v1') فقط — دون مساس ببقية السور المحفوظة
+ * (132، 1.4.18). يرجع true إن حُذف إدخال فعلاً، وfalse إن لم
+ * يكن محفوظاً أصلاً أو كان التخزين غير متاح. لا يمسّ أي ذاكرة
+ * أخرى (لا SVG ولا IndexedDB) — بخلاف clearAllCaches() الذي
+ * يمسح كل شيء.
+ */
+export async function deleteCachedAudio(url: string): Promise<boolean> {
+  if (typeof caches === 'undefined') return false;
+  try {
+    const cache = await caches.open(AUDIO_CACHE_NAME);
+    return await cache.delete(url);
+  } catch {
+    return false;
+  }
+}
+
 export async function getCachedAudioObjectUrl(url: string): Promise<string | null> {
   if (typeof caches === 'undefined') return null;
   try {

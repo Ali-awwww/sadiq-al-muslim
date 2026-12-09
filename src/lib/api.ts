@@ -89,6 +89,16 @@ export const TAFSIR_EDITIONS = [
   { id: 'ar.waseet', label: 'التفسير الوسيط', source: 'alquran' },
 ] as const;
 
+/**
+ * ترجمات إنجليزية كخيارات عرض (143، 1.4.18) — ليست تفاسير.
+ * en.sahih (صحيح الدولية): تحققنا حياً 2026-12-09 أن
+ * `GET /v1/surah/<n>/en.sahih` يردّ بالشكل نفسه تماماً
+ * كالإصدارات العربية (data.ayahs + edition.type 'translation').
+ */
+export const TRANSLATION_EDITIONS = [
+  { id: 'en.sahih', label: 'ترجمة صحيح الدولية (إنجليزية)', source: 'alquran' },
+] as const;
+
 export interface QuranComTafsirAyahResult {
   text: string;
   resourceName: string;
@@ -236,6 +246,42 @@ export async function fetchTafsir(
   const result: SurahData & { editionName?: string } = {
     ...data,
     editionName: data.edition?.name ?? 'التفسير الميسر',
+  };
+
+  await idbSet(cacheKey, result);
+  return { data: result, fromCache: false };
+}
+
+/**
+ * يجلب ترجمة إنجليزية لسورة كاملة (143، 1.4.18) — عرض نص عادي
+ * فقط، بلا ميزات التفسير. يرفض أي إصدار ليس نوعه 'translation'
+ * (فلا يُعرض تفسيرٌ أبداً على أنه ترجمة)، ولا يرجع إلى الميسر
+ * كما يفعل fetchTafsir — الترجمة إما صحيحة أو خطأ واضح.
+ */
+export async function fetchTranslation(
+  surahNumber: number,
+  editionId = 'en.sahih'
+): Promise<FetchResult<SurahData & { editionName?: string }>> {
+  const safeSurah = Math.max(1, Math.min(114, surahNumber));
+  const cacheKey = `translation_${editionId}_${safeSurah}_v1`;
+  const cached = await idbGet<SurahData & { editionName?: string }>(cacheKey);
+  if (cached) {
+    return { data: cached, fromCache: true };
+  }
+
+  const json = await fetchJson<{
+    code: number;
+    data: SurahData & { edition?: { identifier: string; name: string; type: string } };
+  }>(`${ALQURAN_BASE}/surah/${safeSurah}/${editionId}`);
+  const data = json?.data;
+
+  if (!data?.ayahs || data.edition?.type !== 'translation') {
+    throw new Error(`تعذر تحميل الترجمة للسورة ${safeSurah}`);
+  }
+
+  const result: SurahData & { editionName?: string } = {
+    ...data,
+    editionName: data.edition?.name ?? 'Saheeh International',
   };
 
   await idbSet(cacheKey, result);
@@ -431,6 +477,12 @@ export function getSurahAudioUrl(moshaf: Moshaf, surahNumber: number): string {
  * بلا Range — فلا عينة لهم هناك؛ وأحمد طالب بن حميد وسعد
  * الغامدي لا إصدار صوتي لهما أصلاً في alquran.cloud، فلا معرّف
  * يُفحص. لا عينة مُدّعاة لأيٍّ من الستة.)
+ * (1.4.18) أُعيد الفحص حياً 2026-12-09: السديس
+ * (ar.abdurrahmaansudais) وعبد الباسط (ar.abdulbasitmurattal
+ * وar.abdulsamad) والدوسري (ar.yasseraldossari) وفارس عباد
+ * (ar.faresabbad وar.farisabbad) — الآيتان 1 و2، Range + GET
+ * كامل — كلها 403؛ والضوابط ar.husary/ar.alafasy/ar.minshawi
+ * ترد 206 في الجولة نفسها. فأُغلق البند «لا شيء مثبت» بلا إضافة.
  */
 export function getAyahSampleAudio(reciterId: number, globalAyahNumber: number): { url: string; reciterName: string; isFallback: boolean } {
   const info = AYAH_SAMPLE_AUDIO_BASES[reciterId];
