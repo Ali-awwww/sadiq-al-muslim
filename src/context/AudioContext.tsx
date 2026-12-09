@@ -1048,7 +1048,10 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         nextIndex: nextQueueIndex(queueIndex, queue.length, repeatQueueRef.current),
       });
       if (decision === 'stop-sleep') {
-        if (repeatOutcome === 'exhausted') clearRepeat();
+        // N3 (REVIEW-1.4.17, 1.4.18): a 'loop' repeat must be cleared
+        // here exactly like 'exhausted' — a sleep stop the user asked
+        // for must not leave a repeat armed to resume afterwards.
+        if (repeatOutcome === 'exhausted' || repeatOutcome === 'loop') clearRepeat();
         audio.pause();
         setSleepEndOfSurah(false);
         setIsPlaying(false);
