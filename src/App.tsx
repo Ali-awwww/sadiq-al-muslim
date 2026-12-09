@@ -7,6 +7,7 @@ import { OnboardingWizard } from './components/OnboardingWizard';
 import { RecitersView } from './components/RecitersView';
 import { SettingsView } from './components/SettingsView';
 import { UnderstandingView } from './components/UnderstandingView';
+import { UpdateInstallButton } from './components/UpdateInstallButton';
 import { AudioProvider, useAudio } from './context/AudioContext';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
@@ -443,16 +444,12 @@ function AppShell() {
               {getUpdateSummary(updateInfo.body)}
             </p>
           )}
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                window.open(updateInfo.apkUrl, '_blank', 'noopener,noreferrer')
-              }
-              className="min-h-[40px] flex-1 rounded-xl bg-black px-4 text-xs font-bold text-white dark:bg-white dark:text-black"
-            >
-              تحديث
-            </button>
+          <div className="mt-3 flex items-start gap-2">
+            <UpdateInstallButton
+              apkUrl={updateInfo.apkUrl}
+              wrapperClassName="flex-1"
+              className="min-h-[40px] w-full flex-1 rounded-xl bg-black px-4 text-xs font-bold text-white dark:bg-white dark:text-black"
+            />
             <button
               type="button"
               onClick={() => {
