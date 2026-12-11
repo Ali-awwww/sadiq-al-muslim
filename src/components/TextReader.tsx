@@ -25,7 +25,6 @@ import {
   userErrorMessage,
 } from '../lib/arabic';
 import type { Ayah, QuranMeta, SurahData } from '../types/quran';
-import { TajweedText } from './TajweedText';
 
 interface TextReaderProps {
   surahNumber: number;
@@ -42,8 +41,6 @@ interface TextReaderProps {
   /** Base font size in px from Settings (`settings.fontSize`, 18..38) —
    *  the text-mode font is base × zoom%. Defaults to the old 30px base. */
   baseFontSizePx?: number;
-  /** تلوين التجويد من الإعدادات (156) — يمرّر من App عبر MushafReader. */
-  tajweedEnabled?: boolean;
   /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
    * ورقة التفسير تعرض الكتاب نفسه المختار في كل موضع. */
   tafsirBookId?: number;
@@ -115,7 +112,6 @@ export function TextReader({
   hasActiveAudio,
   textSizePercent,
   baseFontSizePx = 30,
-  tajweedEnabled = false,
   tafsirBookId,
   tafsirFontSize,
   onChangeTafsirFontSize,
@@ -695,11 +691,7 @@ export function TextReader({
                         WebkitBoxDecorationBreak: 'clone',
                       }}
                     >
-                      <TajweedText
-                        text={displayText}
-                        enabled={tajweedEnabled}
-                        isDark={isDark}
-                      />
+                      {displayText}
                       {'\u00A0'}
                       <span aria-hidden="true" className={AYAH_MARKER_CLASS}>
                         {toArabicDigits(ayah.numberInSurah)}
@@ -866,11 +858,7 @@ export function TextReader({
           </div>
           <div className="flex-1 overflow-y-auto px-4 pb-6">
             <p className="font-quran mb-4 text-[24px] leading-[2.2] text-neutral-900 dark:text-neutral-100">
-              <TajweedText
-                text={getDisplayText(selectedAyah)}
-                enabled={tajweedEnabled}
-                isDark={isDark}
-              />
+              {getDisplayText(selectedAyah)}
               {'\u00A0'}
               <span aria-hidden="true" className={AYAH_MARKER_CLASS}>
                 {toArabicDigits(selectedAyah.numberInSurah)}

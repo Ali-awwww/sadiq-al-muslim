@@ -89,8 +89,6 @@ interface MushafReaderProps {
   fontSize: number;
   isDark: boolean;
   onToggleDark: () => void;
-  /** تلوين التجويد من الإعدادات (156) — يُمرَّر إلى الوضع النصي. */
-  tajweedEnabled?: boolean;
   /** كتاب التفسير المختار من الإعدادات — يُمرَّر إلى ورقة
    * تفسير الوضع النصي فيُعرض الكتاب نفسه في كل موضع. */
   tafsirBookId?: number;
@@ -132,7 +130,6 @@ export function MushafReader({
   fontSize,
   isDark,
   onToggleDark,
-  tajweedEnabled = false,
   tafsirBookId,
   tafsirFontSize,
   onChangeTafsirFontSize,
@@ -1369,7 +1366,6 @@ export function MushafReader({
           hasActiveAudio={activeTrack !== null}
           textSizePercent={effectiveZoom}
           baseFontSizePx={fontSize}
-          tajweedEnabled={tajweedEnabled}
           tafsirBookId={tafsirBookId}
           tafsirFontSize={tafsirFontSize}
           onChangeTafsirFontSize={onChangeTafsirFontSize}

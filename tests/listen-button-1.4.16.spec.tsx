@@ -214,7 +214,6 @@ describe('ListenButton in MushafReader (page mode)', () => {
         fontSize={30}
         isDark={false}
         onToggleDark={() => {}}
-        tajweedEnabled={false}
         keepAwake={false}
         autoScrollEnabled={false}
         autoScrollSpeed={2}
@@ -267,7 +266,6 @@ describe('ListenButton in MushafReader (page mode)', () => {
         fontSize={30}
         isDark={false}
         onToggleDark={() => {}}
-        tajweedEnabled={false}
         keepAwake={false}
         autoScrollEnabled={false}
         autoScrollSpeed={2}

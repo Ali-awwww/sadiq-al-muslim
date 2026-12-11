@@ -291,7 +291,8 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Default Reciter & Tajweed */}
+      {/* Default Reciter & Tajweed (Understanding tab only —
+          text mode shows plain Uthmani text, Ali 2026-12-11) */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-4">
         <div>
           <label
@@ -336,7 +337,7 @@ export function SettingsView({
           }
           className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
         >
-          <span>ألوان التجويد (إرشادية)</span>
+          <span>ألوان التجويد في تبويب التفسير (إرشادية)</span>
           <span
             className={`flex h-6 w-6 items-center justify-center rounded-full border ${
               settings.tajweedEnabled

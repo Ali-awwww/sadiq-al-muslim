@@ -619,7 +619,6 @@ function AppShell() {
           fontSize={settings.fontSize}
           isDark={isDark}
           onToggleDark={handleToggleDarkQuick}
-          tajweedEnabled={settings.tajweedEnabled}
           tafsirBookId={settings.tafsirBookId}
           tafsirFontSize={settings.tafsirFontSize}
           onChangeTafsirFontSize={(size) =>

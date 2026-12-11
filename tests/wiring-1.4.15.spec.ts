@@ -10,9 +10,11 @@ describe('1.4.15 wiring guards (static)', () => {
     const view = read('src/components/UnderstandingView.tsx');
     expect(view).not.toContain('slice(0, 40)');
     expect(view).not.toContain('أول ٤٠ آية');
+    // أمر علي 2026-12-11: لا تلوين تجويد في الوضع النصي إطلاقاً —
+    // النص العثماني بلون واحد؛ التلوين باقٍ في تبويب التفسير وحده.
     const reader = read('src/components/TextReader.tsx');
-    expect(reader).toContain('<TajweedText');
-    expect(reader).toContain('tajweedEnabled');
+    expect(reader).not.toContain('TajweedText');
+    expect(reader).not.toContain('tajweedEnabled');
   });
 
   it('165: dark mode darkens the Mushaf page image', () => {
