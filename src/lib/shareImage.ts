@@ -1,4 +1,4 @@
-import { toArabicDigits } from './arabic';
+import { cleanSurahName, toArabicDigits } from './arabic';
 
 interface ShareAyahOptions {
   ayahText: string;
@@ -133,7 +133,7 @@ export async function shareAyahAsImage({
         try {
           await navigator.share({
             title: 'آية من القرآن الكريم',
-            text: `سورة ${surahName} · الآية ${toArabicDigits(ayahNumber)}`,
+            text: `سورة ${cleanSurahName(surahName)} · الآية ${toArabicDigits(ayahNumber)}`,
             files: [file],
           });
           shared = true;

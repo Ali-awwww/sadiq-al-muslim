@@ -17,7 +17,11 @@ import {
   TAFSIR_EDITIONS,
   TRANSLATION_EDITIONS,
 } from '../lib/api';
-import { stripLeadingBasmala, toArabicDigits } from '../lib/arabic';
+import {
+  stripLeadingBasmala,
+  toArabicDigits,
+  userErrorMessage,
+} from '../lib/arabic';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
 import { shareAyahAsImage } from '../lib/shareImage';
 import type { QuranMeta, SurahData } from '../types/quran';
@@ -92,7 +96,7 @@ export function UnderstandingView({
       setUthmaniData(uRes.data);
     } catch (err) {
       setUthmaniError(
-        err instanceof Error ? err.message : 'تعذر تحميل النص القرآني للسورة.'
+        userErrorMessage(err, 'تعذر تحميل النص القرآني للسورة.')
       );
     } finally {
       setUthmaniLoading(false);
@@ -137,11 +141,12 @@ export function UnderstandingView({
       } catch (err) {
         setTafsirContent(null);
         setTafsirError(
-          err instanceof Error
-            ? err.message
-            : editionId === 'en.sahih'
+          userErrorMessage(
+            err,
+            editionId === 'en.sahih'
               ? 'تعذّر تحميل الترجمة. تحقق من الاتصال بالإنترنت.'
               : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+          )
         );
       } finally {
         setTafsirLoading(false);
@@ -180,7 +185,7 @@ export function UnderstandingView({
       // shareAyahAsImage تفتح نافذة المشاركة إن توفرت، وإلا تنزّل
       // الصورة إلى الجهاز — الرسالة تقول الاحتمالين بلا ادعاء مشاركة.
       setShareFeedback(
-        'جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت في جهازك، وإلا نُزّلت الصورة إلى جهازك.'
+        'جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت، وإلا نُزّلت إلى جهازك.'
       );
       setTimeout(() => setShareFeedback(null), 6000);
     } catch {
@@ -336,7 +341,8 @@ export function UnderstandingView({
             <div className="mushaf-page-surface rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6">
               <div className="mb-3 flex items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
                 <span>
-                  {uthmaniData?.name} · الآية {toArabicDigits(safeAyahNum)}
+                  {uthmaniData?.name ? `${uthmaniData.name} · ` : ''}الآية{' '}
+                  {toArabicDigits(safeAyahNum)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -539,7 +545,7 @@ export function UnderstandingView({
 
           <div className="mushaf-page-surface rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-7 space-y-4">
             <h2 className="font-quran text-xl font-bold text-center text-black dark:text-white">
-              {uthmaniData?.name}
+              {uthmaniData?.name ?? 'جارٍ تحميل اسم السورة...'}
             </h2>
             <div className="font-quran text-2xl leading-[2.3] text-justify text-black dark:text-white">
               {uthmaniData?.ayahs.map((ayah) => (

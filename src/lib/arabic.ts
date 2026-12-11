@@ -6,6 +6,51 @@ export function toArabicDigits(num: number | string): string {
   return String(num).replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)] ?? d);
 }
 
+/**
+ * صيغة عدد عربية صحيحة: ١ مفرد، ٢ مثنى، ٣-١٠ جمع، ١١+ مفرد منصوب.
+ * one/two عبارتان كاملتان («آية واحدة»/«آيتان»)، وfew/many اسم
+ * المعدود وحده («آيات»/«آية») ويُسبق بالرقم عربياً.
+ */
+export function countLabel(
+  n: number,
+  one: string,
+  two: string,
+  few: string,
+  many: string
+): string {
+  if (n === 1) return one;
+  if (n === 2) return two;
+  if (n >= 3 && n <= 10) return `${toArabicDigits(n)} ${few}`;
+  return `${toArabicDigits(n)} ${many}`;
+}
+
+export const ayahsLabel = (n: number): string =>
+  countLabel(n, 'آية واحدة', 'آيتان', 'آيات', 'آية');
+export const surahsLabel = (n: number): string =>
+  countLabel(n, 'سورة واحدة', 'سورتان', 'سور', 'سورة');
+export const minutesLabel = (n: number): string =>
+  countLabel(n, 'دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة');
+export const secondsLabel = (n: number): string =>
+  countLabel(n, 'ثانية واحدة', 'ثانيتان', 'ثوانٍ', 'ثانية');
+export const timesLabel = (n: number): string =>
+  countLabel(n, 'مرة واحدة', 'مرتان', 'مرات', 'مرة');
+
+/** اسم السورة بلا بادئة «سورة» حتى لا يتكرر في «سورة سورة البقرة». */
+export function cleanSurahName(name: string): string {
+  return (name ?? '').replace(/^سورة\s+/, '').trim();
+}
+
+/**
+ * رسالة خطأ صالحة للعرض: تُبقي رسالة الخطأ إن كانت عربية (فيها
+ * تفصيل مفيد من طبقة API)، وإلا ترجع للبديل العربي — فلا تصل
+ * رسائل الشبكة الخام بالإنجليزية («Failed to fetch») للمستخدم.
+ */
+export function userErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && /[\u0600-\u06FF]/.test(err.message)
+    ? err.message
+    : fallback;
+}
+
 const LATIN_DIGITS: Record<string, string> = {
   '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
   '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
@@ -35,10 +80,6 @@ export function parsePageNumber(input: string): number | null {
   if (!/^\d+$/.test(cleaned)) return null;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : null;
-}
-
-export function padSurahNumber(surahNumber: number): string {
-  return String(surahNumber).padStart(3, '0');
 }
 
 export function getRevelationLabel(type?: string): string {
@@ -184,13 +225,17 @@ export function getDeterministicAyahOfDayNumber(dateStr = getTodayDateString()):
 }
 
 export function formatAudioTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  if (!Number.isFinite(seconds) || seconds < 0) return '٠٠:٠٠';
   const total = Math.floor(seconds);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return toArabicDigits(
+      `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    );
   }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return toArabicDigits(
+    `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  );
 }

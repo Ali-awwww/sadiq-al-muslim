@@ -251,6 +251,10 @@ describe('shareAyahAsImage', () => {
     const hasRepeatedSurah = filledTexts.some((t) => t.includes('سورة سورة'));
     expect(hasRepeatedSurah).toBe(false);
 
+    // (3-38) ونص المشاركة نفسه لا يكررها أيضاً
+    const sharePayload = shareMock.mock.calls[shareMock.mock.calls.length - 1][0];
+    expect(sharePayload.text).toBe('سورة الفاتحة · الآية ٢');
+
     // Ensure the attribution contains "سورة الفاتحة"
     const hasCorrectAttribution = filledTexts.some((t) => t.includes('سورة الفاتحة') && t.includes('الآية ٢'));
     expect(hasCorrectAttribution).toBe(true);

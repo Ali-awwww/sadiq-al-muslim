@@ -157,6 +157,16 @@ function validateKhatmaValue(value: unknown): void {
       throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي صفحة غير صالحة');
     }
   }
+  // (الجولة ٢، 2-9) صفحات اليوم: عدد صحيح ضمن صفحات المصحف —
+  // قيمة مصنوعة فوق 604 كانت تُستعاد وتُعرض كما هي.
+  if (rec.pagesReadToday !== undefined) {
+    const p = rec.pagesReadToday;
+    if (typeof p !== 'number' || !Number.isInteger(p) || p < 0 || p > 604) {
+      throw new Error(
+        'بيانات الختمة في النسخة الاحتياطية تحوي صفحات اليوم غير صالحة'
+      );
+    }
+  }
   if (rec.dailyGoalPages !== undefined) {
     const g = rec.dailyGoalPages;
     if (typeof g !== 'number' || !Number.isFinite(g) || g < 1 || g > 100) {
@@ -205,12 +215,48 @@ function validateSettingsValue(value: unknown): void {
 }
 
 /**
+ * يكتب بيانات نسخة مستوردة في localStorage (الجولة ٢، 2-1).
+ *
+ * أغلب المفاتيح محفوظة JSON فيُكتب `JSON.stringify(value)`، لكن
+ * وضع النوم محفوظ نصاً خاماً ('endOfSurah' بلا اقتباس — انظر
+ * AudioContext) و`parseSleepMode` يقبل الحرفي فقط: كتابته
+ * بـJSON.stringify كانت تجعله `'"endOfSurah"'` فيضيع الوضع بصمت
+ * بعد الاستيراد. لذلك يُكتب خاماً كما كان، مع فكّ اقتباس واحد إن
+ * وصل مقتبساً من نسخة صُنعت بعد استيراد قديم معطوب.
+ */
+export function writeBackupDataToStorage(
+  data: Record<string, unknown>,
+  storage: Pick<Storage, 'setItem'>
+): void {
+  for (const [key, value] of Object.entries(data)) {
+    if (key === SLEEP_MODE_KEY && typeof value === 'string') {
+      let raw = value;
+      try {
+        const unquoted: unknown = JSON.parse(value);
+        if (typeof unquoted === 'string') raw = unquoted;
+      } catch {
+        // نص خام أصلاً ('endOfSurah') — يُكتب كما هو.
+      }
+      storage.setItem(key, raw);
+    } else {
+      storage.setItem(key, JSON.stringify(value));
+    }
+  }
+}
+
+/** نتيجة مشاركة النسخة الاحتياطية — الإلغاء ليس «غير مدعومة» (3-33). */
+export type ShareBackupResult = 'shared' | 'unsupported' | 'cancelled';
+
+/**
  * يشارك ملف النسخة الاحتياطية عبر مشاركة النظام (navigator.share
  * مع File) — الطريقة الوحيدة الموثوقة في WebView أندرويد. يرجع
- * false إن كانت المشاركة بالملفات غير مدعومة (يعرض المتصل رسالة
- * مناسبة) — ولا يلجأ أبداً إلى <a download>.
+ * 'unsupported' إن كانت المشاركة بالملفات غير مدعومة، و'cancelled'
+ * إن ألغى المستخدم النافذة بنفسه (AbortError) — ولا يلجأ أبداً
+ * إلى <a download>.
  */
-export async function shareBackupFile(jsonText: string): Promise<boolean> {
+export async function shareBackupFile(
+  jsonText: string
+): Promise<ShareBackupResult> {
   const file = new File([jsonText], BACKUP_FILENAME, {
     type: 'application/json',
   });
@@ -219,7 +265,7 @@ export async function shareBackupFile(jsonText: string): Promise<boolean> {
     !navigator.canShare ||
     !navigator.canShare({ files: [file] })
   ) {
-    return false;
+    return 'unsupported';
   }
   try {
     await navigator.share({
@@ -227,9 +273,11 @@ export async function shareBackupFile(jsonText: string): Promise<boolean> {
       text: 'نسخة احتياطية من العلامات والتقدم والإعدادات',
       files: [file],
     });
-    return true;
+    return 'shared';
   } catch (err) {
-    if ((err as { name?: string } | null)?.name === 'AbortError') return false;
+    if ((err as { name?: string } | null)?.name === 'AbortError') {
+      return 'cancelled';
+    }
     throw err;
   }
 }

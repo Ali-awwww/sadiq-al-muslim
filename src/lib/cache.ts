@@ -98,16 +98,27 @@ export async function idbSet<T>(key: string, value: T): Promise<void> {
   });
 }
 
+/**
+ * إحصاء المحفوظ مفصّلاً (الجولة ٢، 3-31): كان رقم «نصوص محفوظة»
+ * واحداً يجمع كل إدخالات IndexedDB (فهرس السور، قائمة القرّاء،
+ * توقيتات الآيات، التفاسير…) + صفحات المصحف SVG، فلا يعني شيئاً
+ * مفهوماً. الآن: بيانات/نصوص IndexedDB وحدها، وصفحات المصحف
+ * وحدها، والصوتيات وحدها. `textEntries` يبقى مجموع الأولين
+ * لتوافق أي مستهلِك قديم.
+ */
 export async function getCacheStats(): Promise<{
   textEntries: number;
+  dataEntries: number;
+  mushafPageEntries: number;
   audioEntries: number;
 }> {
-  let textEntries = 0;
+  let dataEntries = 0;
+  let mushafPageEntries = 0;
   let audioEntries = 0;
 
   const db = await openDB();
   if (db) {
-    textEntries = await new Promise<number>((resolve) => {
+    dataEntries = await new Promise<number>((resolve) => {
       try {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const req = tx.objectStore(STORE_NAME).count();
@@ -127,28 +138,54 @@ export async function getCacheStats(): Promise<{
 
       const svgCache = await caches.open(MUSHAF_SVG_CACHE_NAME);
       const svgKeys = await svgCache.keys();
-      textEntries += svgKeys.length;
+      mushafPageEntries = svgKeys.length;
     } catch {
       // ignore
     }
   }
 
-  return { textEntries, audioEntries };
+  return {
+    textEntries: dataEntries + mushafPageEntries,
+    dataEntries,
+    mushafPageEntries,
+    audioEntries,
+  };
 }
 
-export async function clearAllCaches(): Promise<void> {
+/** نتيجة مسح التخزين المؤقت: كم مخزناً مُسح فعلاً وكم فشل (3-32). */
+export interface ClearCachesResult {
+  cleared: number;
+  failed: number;
+}
+
+/**
+ * يمسح كل التخزين المؤقت ويرجع نتيجة فعلية — كان يبتلع كل
+ * الأخطاء فتعرض الإعدادات «تم المسح بنجاح» دائماً ولو لم يُمسح
+ * شيء. مخزن غير موجود أصلاً (caches.delete يرجع false، أو
+ * IndexedDB غير مدعومة) ليس فشلاً ولا نجاحاً.
+ */
+export async function clearAllCaches(): Promise<ClearCachesResult> {
+  let cleared = 0;
+  let failed = 0;
+
   const db = await openDB();
   if (db) {
-    await new Promise<void>((resolve) => {
+    const ok = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         tx.objectStore(STORE_NAME).clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
       } catch {
-        resolve();
+        resolve(false);
       }
     });
+    if (ok) cleared += 1;
+    else failed += 1;
+  } else if (typeof indexedDB !== 'undefined') {
+    // IndexedDB موجودة لكن فتحها فشل — قد تبقى بيانات لم تُمسح.
+    failed += 1;
   }
 
   // Clear any fallback keys
@@ -159,19 +196,26 @@ export async function clearAllCaches(): Promise<void> {
       if (k && k.startsWith('idb_fb_')) toDelete.push(k);
     }
     toDelete.forEach((k) => localStorage.removeItem(k));
+    if (toDelete.length > 0) cleared += 1;
   } catch {
-    // ignore
+    failed += 1;
   }
 
   if (typeof caches !== 'undefined') {
-    try {
-      await caches.delete(AUDIO_CACHE_NAME);
-      await caches.delete(MUSHAF_SVG_CACHE_NAME);
-      await caches.delete('sadiq-mushaf-svg-v1');
-    } catch {
-      // ignore
+    for (const name of [
+      AUDIO_CACHE_NAME,
+      MUSHAF_SVG_CACHE_NAME,
+      'sadiq-mushaf-svg-v1',
+    ]) {
+      try {
+        if (await caches.delete(name)) cleared += 1;
+      } catch {
+        failed += 1;
+      }
     }
   }
+
+  return { cleared, failed };
 }
 
 export function getMushafSvgRemoteUrl(page: number): string {

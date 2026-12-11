@@ -193,7 +193,7 @@ export function KhatmaView({
 
     if (typeof Notification === 'undefined') {
       setNotifStatus('unsupported');
-      setReminderNotice('daily', 'المتصفح الحالي لا يدعم إشعارات النظام.');
+      setReminderNotice('daily', 'إشعارات النظام غير مدعومة على هذا الجهاز.');
       return;
     }
 
@@ -208,12 +208,12 @@ export function KhatmaView({
           body: `تم تفعيل تذكير الورد اليومي (${pagesLabel(khatma.dailyGoalPages)}).`,
         });
       } else if (perm === 'denied') {
-        setReminderNotice('daily', 'تم رفض إذن الإشعارات. يرجى السماح بها من إعدادات المتصفح.');
+        setReminderNotice('daily', 'تم رفض إذن الإشعارات. يرجى السماح بها من إعدادات الجهاز أو التطبيق.');
       } else {
         setReminderNotice('daily', 'لم يتم منح إذن الإشعارات.');
       }
     } catch {
-      setReminderNotice('daily', 'تعذر طلب إذن الإشعارات من المتصفح.');
+      setReminderNotice('daily', 'تعذّر طلب إذن الإشعارات.');
     }
   };
 
@@ -308,10 +308,10 @@ export function KhatmaView({
         ayahNumber: ayahOfDay.numberInSurah,
         darkMode: isDark,
       });
-      setShareFeedback('تم تجهيز صورة الآية للمشاركة أو التنزيل حسب جهازك');
+      setShareFeedback('جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت، وإلا نُزّلت إلى جهازك.');
       setTimeout(() => setShareFeedback(null), 3000);
     } catch {
-      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل');
+      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
       setTimeout(() => setShareFeedback(null), 3000);
     } finally {
       setSharing(false);
@@ -423,7 +423,7 @@ export function KhatmaView({
           <div>
             <h2 className="text-base font-bold text-black dark:text-white">تقدم الختمة</h2>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">
-              {toArabicDigits(totalCompleted)} من {toArabicDigits(604)} صفحة
+              {pagesLabel(totalCompleted)} من {pagesLabel(604)}
               {remainingPages === 0
                 ? ' · اكتملت الختمة'
                 : ` · المتبقي نحو ${daysLabel(daysRemaining)}`}
@@ -450,7 +450,7 @@ export function KhatmaView({
             </div>
             <div className="mt-1 flex items-baseline justify-between">
               <span className="text-xl font-bold tabular-nums text-black dark:text-white">
-                {toArabicDigits(pagesReadToday)} / {toArabicDigits(khatma.dailyGoalPages)} صفحة
+                {toArabicDigits(pagesReadToday)} / {pagesLabel(khatma.dailyGoalPages)}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -612,11 +612,11 @@ export function KhatmaView({
                 }`}
               >
                 <span className="block text-xs font-bold tabular-nums">
-                  {toArabicDigits(days)} يوماً
+                  {daysLabel(days)}
                 </span>
                 <span className="mt-0.5 block text-[11px] tabular-nums opacity-70">
                   {pages > 0
-                    ? `${toArabicDigits(pages)} صفحة/يوم`
+                    ? `${pagesLabel(pages)}/يوم`
                     : 'لا صفحات متبقية'}
                 </span>
               </button>
@@ -634,7 +634,7 @@ export function KhatmaView({
                 <p className="tabular-nums">
                   اليوم {toArabicDigits(planStatus.daysElapsed + 1)} من{' '}
                   {toArabicDigits(planStatus.planDays)} · بقي{' '}
-                  {toArabicDigits(planStatus.daysLeft)} يوماً
+                  {daysLabel(planStatus.daysLeft)}
                 </p>
                 <p className="tabular-nums">
                   {planStatus.pagesDiff > 0
@@ -646,7 +646,7 @@ export function KhatmaView({
                   <span className="font-bold text-black dark:text-white">
                     {planStatus.isOverdue
                       ? `انتهت مدة الخطة — بقي ${pagesLabel(604 - planStatus.actualPages)}`
-                      : `للحاق بالخطة: ${toArabicDigits(planStatus.dailyNeeded)} صفحة/يوم`}
+                      : `للحاق بالخطة: ${pagesLabel(planStatus.dailyNeeded)}/يوم`}
                   </span>
                 </p>
               </>
@@ -711,7 +711,7 @@ export function KhatmaView({
         </div>
       </section>
 
-      {/* Daily Wird & Browser Notification Reminder */}
+      {/* Daily Wird & Notification Reminder */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -740,11 +740,11 @@ export function KhatmaView({
               </div>
               <div className="text-xs text-neutral-500 dark:text-neutral-400">
                 {notifStatus === 'unsupported'
-                  ? 'إشعارات المتصفح غير مدعومة هنا'
+                  ? 'إشعارات النظام غير مدعومة هنا'
                   : khatma.reminderEnabled
                     ? notifStatus === 'native'
                       ? 'مفعّل عبر إشعارات أندرويد'
-                      : 'مفعّل بإذن المتصفح'
+                      : 'مفعّل بإذن الإشعارات'
                     : 'تفعيل تذكير يومي للقراءة'}
               </div>
             </div>
@@ -809,10 +809,13 @@ export function KhatmaView({
               <span>تذكيرات إضافية</span>
               {(khatma.reminderEnabled2 || khatma.eveningNudgeEnabled) && (
                 <span className="rounded-full border border-neutral-300 px-2 py-0.5 text-[11px] font-semibold text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
-                  مفعّل:
-                  {khatma.reminderEnabled2 ? ' الثاني' : ''}
-                  {khatma.reminderEnabled2 && khatma.eveningNudgeEnabled ? ' و' : ''}
-                  {khatma.eveningNudgeEnabled ? 'المسائي' : ''}
+                  مفعّل:{' '}
+                  {[
+                    khatma.reminderEnabled2 ? 'الثاني' : null,
+                    khatma.eveningNudgeEnabled ? 'المسائي' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' و')}
                 </span>
               )}
             </span>

@@ -1,9 +1,12 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import { parseSleepMode } from '../src/lib/audioPlayback';
 import {
   BACKUP_FORMAT_VERSION,
   buildBackupJson,
   parseBackupJson,
   shareBackupFile,
+  writeBackupDataToStorage,
 } from '../src/lib/backup';
 
 function fakeStore(entries: Record<string, string>) {
@@ -188,18 +191,78 @@ describe('187 - backup export/import', () => {
     ).not.toThrow();
   });
 
-  it('shareBackupFile returns false when file sharing is unsupported (never <a download>)', async () => {
+  it('(2-1) sleep mode survives a full localStorage export/import cycle', () => {
+    // دورة كاملة فعلاً: كتابة كما يكتبها AudioContext (نص خام بلا
+    // اقتباس) ← تصدير ← مسح ← استيراد بمسار الكتابة نفسه الذي
+    // تستخدمه الإعدادات ← قراءة كما يقرأها AudioContext.
+    window.localStorage.clear();
+    window.localStorage.setItem('sadiq_sleep_mode_v1', 'endOfSurah');
+    window.localStorage.setItem('sadiq_settings_v1', SETTINGS);
+    window.localStorage.setItem('sadiq_khatma_v1', KHATMA);
+
+    const json = buildBackupJson(window.localStorage);
+    window.localStorage.clear();
+    writeBackupDataToStorage(parseBackupJson(json), window.localStorage);
+
+    expect(window.localStorage.getItem('sadiq_sleep_mode_v1')).toBe(
+      'endOfSurah'
+    );
+    expect(
+      parseSleepMode(window.localStorage.getItem('sadiq_sleep_mode_v1'))
+    ).toBe('endOfSurah');
+    // بقية المفاتيح تبقى JSON كما كانت.
+    expect(
+      JSON.parse(window.localStorage.getItem('sadiq_settings_v1') ?? 'null')
+    ).toEqual(JSON.parse(SETTINGS));
+    expect(
+      JSON.parse(window.localStorage.getItem('sadiq_khatma_v1') ?? 'null')
+    ).toEqual(JSON.parse(KHATMA));
+    window.localStorage.clear();
+  });
+
+  it('(2-9) rejects pagesReadToday outside integer 0..604, accepts the bounds', () => {
+    const withPages = (pagesReadToday: unknown) =>
+      JSON.stringify({
+        formatVersion: 1,
+        app: 'sadiq-al-muslim',
+        exportedAt: new Date().toISOString(),
+        data: {
+          sadiq_khatma_v1: { completedPages: [1], pagesReadToday },
+        },
+      });
+    expect(() => parseBackupJson(withPages(605))).toThrow(/صفحات اليوم/);
+    expect(() => parseBackupJson(withPages(-1))).toThrow(/صفحات اليوم/);
+    expect(() => parseBackupJson(withPages(1.5))).toThrow(/صفحات اليوم/);
+    expect(() => parseBackupJson(withPages('3'))).toThrow(/صفحات اليوم/);
+    expect(() => parseBackupJson(withPages(0))).not.toThrow();
+    expect(() => parseBackupJson(withPages(604))).not.toThrow();
+  });
+
+  it('shareBackupFile returns unsupported when file sharing is unsupported (never <a download>)', async () => {
     vi.stubGlobal('navigator', { canShare: undefined });
-    expect(await shareBackupFile('{}')).toBe(false);
+    expect(await shareBackupFile('{}')).toBe('unsupported');
     vi.unstubAllGlobals();
   });
 
-  it('shareBackupFile returns true when the system share succeeds', async () => {
+  it('shareBackupFile returns shared when the system share succeeds', async () => {
     vi.stubGlobal('navigator', {
       canShare: () => true,
       share: vi.fn(async () => undefined),
     });
-    expect(await shareBackupFile('{}')).toBe(true);
+    expect(await shareBackupFile('{}')).toBe('shared');
+    vi.unstubAllGlobals();
+  });
+
+  it('(3-33) shareBackupFile returns cancelled when the user dismisses the share sheet', async () => {
+    const abort = new Error('cancelled');
+    abort.name = 'AbortError';
+    vi.stubGlobal('navigator', {
+      canShare: () => true,
+      share: vi.fn(async () => {
+        throw abort;
+      }),
+    });
+    expect(await shareBackupFile('{}')).toBe('cancelled');
     vi.unstubAllGlobals();
   });
 });

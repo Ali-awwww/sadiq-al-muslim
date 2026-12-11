@@ -2,7 +2,6 @@ import {
   Bookmark,
   BookOpenText,
   Image,
-  List,
   Loader2,
   MoreHorizontal,
   Play,
@@ -16,11 +15,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useAudio } from '../context/AudioContext';
 import { fetchMushafPage, getAvailableSurahsForMoshaf, searchQuran } from '../lib/api';
 import {
+  ayahsLabel,
+  cleanSurahName,
+  countLabel,
   getRevelationLabel,
   parsePageNumber,
   resolveJuzFromMeta,
   resolvePageFromMeta,
   toArabicDigits,
+  userErrorMessage,
 } from '../lib/arabic';
 import {
   getFirstAyahForPage,
@@ -566,9 +569,10 @@ export function MushafReader({
         if (loadSeqRef.current !== seq) return;
         setPageSvgUrl(null);
         setError(
-          err instanceof Error
-            ? err.message
-            : 'تعذر تحميل صفحة المصحف. تحقق من الاتصال بالإنترنت.'
+          userErrorMessage(
+            err,
+            'تعذر تحميل صفحة المصحف. تحقق من الاتصال بالإنترنت.'
+          )
         );
       } finally {
         if (loadSeqRef.current === seq) {
@@ -869,7 +873,7 @@ export function MushafReader({
       setSearchResults(res.matches);
       setSearchCount(res.count);
     } catch (err) {
-      setSearchError(err instanceof Error ? err.message : 'فشل البحث في القرآن الكريم');
+      setSearchError(userErrorMessage(err, 'فشل البحث في القرآن الكريم'));
     } finally {
       setSearching(false);
     }
@@ -1146,6 +1150,21 @@ export function MushafReader({
     }
   };
 
+  // تسمية صورة الصفحة (3-14): اسم بلا تكرار «سورة سورة»، وصفحة
+  // العرض المزدوج الثانية تُنسب لسورة بدايتها هي من بيانات الفهرس،
+  // لا لسورة الصفحة الأساسية؛ وعند غياب البيانات تُحذف النسبة.
+  const primarySurahLabel = `سورة ${cleanSurahName(
+    primarySurah.surahName.replace(/^سُورَةُ\s+/, '')
+  )}`;
+  const spreadPartnerSurahLabel = (() => {
+    if (spreadPartnerPage === null) return null;
+    const ref = meta?.pages.references?.[spreadPartnerPage - 1];
+    const surah = ref
+      ? meta?.surahs.references.find((s) => s.number === ref.surah)
+      : undefined;
+    return surah ? `سورة ${cleanSurahName(surah.name)}` : null;
+  })();
+
   const filteredSurahs = useMemo(() => {
     const list = meta?.surahs.references ?? [];
     const q = surahFilter.trim();
@@ -1197,13 +1216,17 @@ export function MushafReader({
             <MoreHorizontal className="h-5 w-5" />
           </button>
           {/* زر «استمع» المباشر (1.4.16): السورة الحالية بالقارئ
-              الافتراضي عبر handlePlayPageSurah نفسه — بلا محرك ثانٍ. */}
-          <ListenButton
-            surahName={primarySurah.surahName}
-            reciterName={currentReciter?.name ?? null}
-            isPlaying={isPlayingCurrentPage}
-            onListen={() => void handlePlayPageSurah()}
-          />
+              الافتراضي عبر handlePlayPageSurah نفسه — بلا محرك ثانٍ.
+              حين التلاوة على صفحة أخرى يختفي هنا لأن الشريط السياقي
+              أسفل يعرض «استمع من هذه الصفحة» للفعل نفسه (2-2). */}
+          {!isAudioOnDifferentPage && (
+            <ListenButton
+              surahName={primarySurah.surahName}
+              reciterName={currentReciter?.name ?? null}
+              isPlaying={isPlayingCurrentPage}
+              onListen={() => void handlePlayPageSurah()}
+            />
+          )}
         </div>
       </header>
 
@@ -1314,9 +1337,9 @@ export function MushafReader({
                       pageSvgUrl && (
                         <img
                           src={pageSvgUrl}
-                          alt={`صفحة ${currentPage} من المصحف المدني — ${primarySurah.surahName}`}
+                          alt={`صفحة ${toArabicDigits(currentPage)} من المصحف المدني — ${primarySurahLabel}`}
                           role="img"
-                          aria-label={`صفحة ${currentPage} من المصحف، سورة ${primarySurah.surahName}`}
+                          aria-label={`صفحة ${toArabicDigits(currentPage)} من المصحف، ${primarySurahLabel}`}
                           width={spreadPageWidthPx}
                           height={spreadPageHeightPx}
                           draggable={false}
@@ -1333,9 +1356,9 @@ export function MushafReader({
                     ) : spreadPartnerUrl ? (
                       <img
                         src={spreadPartnerUrl}
-                        alt={`صفحة ${spreadPair.left} من المصحف المدني — ${primarySurah.surahName}`}
+                        alt={`صفحة ${toArabicDigits(spreadPair.left)} من المصحف المدني${spreadPartnerSurahLabel ? ` — ${spreadPartnerSurahLabel}` : ''}`}
                         role="img"
-                        aria-label={`صفحة ${spreadPair.left} من المصحف، سورة ${primarySurah.surahName}`}
+                        aria-label={`صفحة ${toArabicDigits(spreadPair.left)} من المصحف${spreadPartnerSurahLabel ? `، ${spreadPartnerSurahLabel}` : ''}`}
                         width={spreadPageWidthPx}
                         height={spreadPageHeightPx}
                         draggable={false}
@@ -1362,9 +1385,9 @@ export function MushafReader({
                       pageSvgUrl && (
                         <img
                           src={pageSvgUrl}
-                          alt={`صفحة ${currentPage} من المصحف المدني — ${primarySurah.surahName}`}
+                          alt={`صفحة ${toArabicDigits(currentPage)} من المصحف المدني — ${primarySurahLabel}`}
                           role="img"
-                          aria-label={`صفحة ${currentPage} من المصحف، سورة ${primarySurah.surahName}`}
+                          aria-label={`صفحة ${toArabicDigits(currentPage)} من المصحف، ${primarySurahLabel}`}
                           width={spreadPageWidthPx}
                           height={spreadPageHeightPx}
                           draggable={false}
@@ -1381,9 +1404,9 @@ export function MushafReader({
                     ) : spreadPartnerUrl ? (
                       <img
                         src={spreadPartnerUrl}
-                        alt={`صفحة ${spreadPair.right} من المصحف المدني — ${primarySurah.surahName}`}
+                        alt={`صفحة ${toArabicDigits(spreadPair.right)} من المصحف المدني${spreadPartnerSurahLabel ? ` — ${spreadPartnerSurahLabel}` : ''}`}
                         role="img"
-                        aria-label={`صفحة ${spreadPair.right} من المصحف، سورة ${primarySurah.surahName}`}
+                        aria-label={`صفحة ${toArabicDigits(spreadPair.right)} من المصحف${spreadPartnerSurahLabel ? `، ${spreadPartnerSurahLabel}` : ''}`}
                         width={spreadPageWidthPx}
                         height={spreadPageHeightPx}
                         draggable={false}
@@ -1410,9 +1433,9 @@ export function MushafReader({
                 pageSvgUrl && (
                   <img
                     src={pageSvgUrl}
-                    alt={`صفحة ${currentPage} من المصحف المدني — ${primarySurah.surahName}`}
+                    alt={`صفحة ${toArabicDigits(currentPage)} من المصحف المدني — ${primarySurahLabel}`}
                     role="img"
-                    aria-label={`صفحة ${currentPage} من المصحف، سورة ${primarySurah.surahName}`}
+                    aria-label={`صفحة ${toArabicDigits(currentPage)} من المصحف، ${primarySurahLabel}`}
                     width={pageWidthPx}
                     height={pageHeightPx}
                     draggable={false}
@@ -1667,7 +1690,13 @@ export function MushafReader({
                 </span>
                 <span className="text-xs text-neutral-600 dark:text-neutral-300">
                   {bookmarks.length > 0
-                    ? `${toArabicDigits(bookmarks.length)} محفوظة`
+                    ? countLabel(
+                        bookmarks.length,
+                        'علامة محفوظة واحدة',
+                        'علامتان محفوظتان',
+                        'علامات محفوظة',
+                        'علامة محفوظة'
+                      )
                     : 'لا علامات بعد'}
                 </span>
               </button>
@@ -1787,10 +1816,19 @@ export function MushafReader({
                   type="search"
                   value={surahFilter}
                   onChange={(e) => setSurahFilter(e.target.value)}
-                  placeholder="ابحث باسم السورة أو رقمها..."
+                  placeholder="ابحث باسم السورة عربياً أو إنجليزياً أو برقمها..."
                   className="mb-3 w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
                 />
                 <div className="flex-1 overflow-y-auto divide-y divide-neutral-200 dark:divide-neutral-800">
+                  {filteredSurahs.length === 0 && surahFilter.trim() && (
+                    <p
+                      role="status"
+                      className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400"
+                    >
+                      لا نتائج مطابقة لبحثك. جرّب اسماً آخر عربياً أو
+                      إنجليزياً أو رقم السورة.
+                    </p>
+                  )}
                   {filteredSurahs.map((surah) => {
                     const startPage = resolvePageFromMeta(
                       meta?.pages.references,
@@ -1828,7 +1866,7 @@ export function MushafReader({
                             </div>
                             <div className="text-xs text-neutral-500 dark:text-neutral-400">
                               {revelationLabel ? `${revelationLabel} · ` : ''}
-                              {toArabicDigits(surah.numberOfAyahs)} آية
+                              {ayahsLabel(surah.numberOfAyahs)}
                             </div>
                           </div>
                         </div>
@@ -1872,7 +1910,8 @@ export function MushafReader({
                           الجزء {toArabicDigits(juzNumber)}
                         </div>
                         <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                          {surahObj?.name ?? ''} · الآية {toArabicDigits(juzRef.ayah)}
+                          {surahObj?.name ? `${surahObj.name} · ` : ''}الآية{' '}
+                          {toArabicDigits(juzRef.ayah)}
                         </div>
                       </div>
                       <span className="text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400">

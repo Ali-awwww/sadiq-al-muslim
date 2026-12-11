@@ -50,7 +50,9 @@ describe('sleep timer', () => {
 
   it('formats the remaining time in Arabic digits', () => {
     expect(formatSleepRemaining(14 * 60_000)).toBe('متبقٍ ١٤ دقيقة');
-    expect(formatSleepRemaining(30_000)).toBe('متبقٍ ١ دقيقة');
+    expect(formatSleepRemaining(30_000)).toBe('متبقٍ دقيقة واحدة');
+    expect(formatSleepRemaining(2 * 60_000)).toBe('متبقٍ دقيقتان');
+    expect(formatSleepRemaining(3 * 60_000)).toBe('متبقٍ ٣ دقائق');
     expect(formatSleepRemaining(60 * 60_000)).toBe('متبقٍ ٦٠ دقيقة');
   });
 });

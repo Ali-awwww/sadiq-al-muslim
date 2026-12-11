@@ -6,13 +6,18 @@ import {
   ALQURAN_BASE,
   MP3QURAN_RECITERS_URL,
 } from '../lib/api';
-import { toArabicDigits } from '../lib/arabic';
+import { toArabicDigits, userErrorMessage } from '../lib/arabic';
 import {
   buildBackupJson,
   parseBackupJson,
   shareBackupFile,
+  writeBackupDataToStorage,
 } from '../lib/backup';
-import { clearAllCaches, getCacheStats } from '../lib/cache';
+import {
+  ALFURQAN_SVG_PAGE_BASE,
+  clearAllCaches,
+  getCacheStats,
+} from '../lib/cache';
 import { syncWirdReminderFromStorage } from '../lib/nativeReminders';
 import {
   CURRENT_VERSION,
@@ -36,10 +41,12 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [cacheStats, setCacheStats] = useState<{
     textEntries: number;
+    dataEntries: number;
+    mushafPageEntries: number;
     audioEntries: number;
   } | null>(null);
   const [clearing, setClearing] = useState(false);
-  const [clearedNotice, setClearedNotice] = useState(false);
+  const [clearedNotice, setClearedNotice] = useState<string | null>(null);
   const [updateStatus, setUpdateStatus] = useState<
     'idle' | 'checking' | 'latest' | 'available' | 'error'
   >('idle');
@@ -65,12 +72,19 @@ export function SettingsView({
 
   const handleClearCache = async () => {
     setClearing(true);
-    setClearedNotice(false);
+    setClearedNotice(null);
     try {
-      await clearAllCaches();
+      // رسالة صادقة بحسب النتيجة الفعلية لا نجاح دائم (3-32).
+      const { cleared, failed } = await clearAllCaches();
       await refreshStats();
-      setClearedNotice(true);
-      setTimeout(() => setClearedNotice(false), 3000);
+      setClearedNotice(
+        failed === 0
+          ? 'تم مسح ذاكرة التخزين المؤقت بنجاح'
+          : cleared > 0
+            ? 'مُسح جزء من ذاكرة التخزين المؤقت، وتعذّر مسح الباقي — حاول مجدداً'
+            : 'تعذّر مسح ذاكرة التخزين المؤقت — حاول مجدداً'
+      );
+      setTimeout(() => setClearedNotice(null), 4000);
     } finally {
       setClearing(false);
     }
@@ -100,9 +114,12 @@ export function SettingsView({
     setExportingBackup(true);
     try {
       const json = buildBackupJson(window.localStorage);
-      const shared = await shareBackupFile(json);
-      if (shared) {
+      const result = await shareBackupFile(json);
+      if (result === 'shared') {
         setBackupNotice('تمت مشاركة النسخة الاحتياطية — احفظ الملف في مكان آمن.');
+      } else if (result === 'cancelled') {
+        // إلغاء المستخدم ليس «غير مدعومة» (3-33).
+        setBackupNotice('أُلغيت مشاركة النسخة الاحتياطية — لم يُصدَّر شيء.');
       } else {
         setBackupError(
           'مشاركة الملفات غير مدعومة على هذا الجهاز، فلا يمكن تصدير النسخة الاحتياطية منه حالياً.'
@@ -125,7 +142,7 @@ export function SettingsView({
       setPendingImport(data);
     } catch (err) {
       setBackupError(
-        err instanceof Error ? err.message : 'تعذّر قراءة ملف النسخة الاحتياطية.'
+        userErrorMessage(err, 'تعذّر قراءة ملف النسخة الاحتياطية.')
       );
     }
   };
@@ -135,9 +152,9 @@ export function SettingsView({
   const handleConfirmImport = () => {
     if (!pendingImport) return;
     try {
-      for (const [key, value] of Object.entries(pendingImport)) {
-        window.localStorage.setItem(key, JSON.stringify(value));
-      }
+      // وضع النوم محفوظ نصاً خاماً — writeBackupDataToStorage
+      // يكتبه كما كان فلا يضيع باقتباس مزدوج (2-1).
+      writeBackupDataToStorage(pendingImport, window.localStorage);
     } catch {
       setBackupError('تعذّر إكمال كتابة البيانات المستوردة.');
       setPendingImport(null);
@@ -192,7 +209,7 @@ export function SettingsView({
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-black dark:text-white">حجم خط المصحف</h2>
           <span className="text-xs font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
-            {toArabicDigits(settings.fontSize)}
+            {toArabicDigits(settings.fontSize)} بكسل
           </span>
         </div>
 
@@ -426,7 +443,7 @@ export function SettingsView({
             </h2>
             <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
               {cacheStats
-                ? `نصوص محفوظة: ${toArabicDigits(cacheStats.textEntries)} · صوتيات محفوظة: ${toArabicDigits(cacheStats.audioEntries)}`
+                ? `صفحات مصحف محفوظة: ${toArabicDigits(cacheStats.mushafPageEntries)} · بيانات ونصوص محفوظة (فهرس وتفسير وتوقيتات): ${toArabicDigits(cacheStats.dataEntries)} · صوتيات محفوظة: ${toArabicDigits(cacheStats.audioEntries)}`
                 : 'جارٍ حساب المحفوظ…'}
             </p>
           </div>
@@ -448,7 +465,7 @@ export function SettingsView({
           </button>
           {clearedNotice && (
             <span className="text-xs font-semibold text-black dark:text-white">
-              تم مسح ذاكرة التخزين المؤقت بنجاح
+              {clearedNotice}
             </span>
           )}
         </div>
@@ -610,8 +627,9 @@ export function SettingsView({
           عن تطبيق صديق المسلم ومصادر البيانات
         </h2>
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          يجلب التطبيق النص القرآني العثماني والتفسير والتلاوات من المصادر
-          التالية، ويحفظ بعضها على جهازك للقراءة والاستماع دون اتصال.
+          يجلب التطبيق صفحات المصحف والنص القرآني العثماني والتفسير
+          والتلاوات من المصادر التالية، ويحفظ بعضها على جهازك للقراءة
+          والاستماع دون اتصال.
         </p>
         <div>
           <button
@@ -626,6 +644,21 @@ export function SettingsView({
           </button>
         </div>
         <ul className="space-y-2 text-xs">
+          <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
+            <span className="font-semibold text-black dark:text-white">
+              صفحات المصحف (SVG) — الفرقان (alfurqan.online)
+            </span>
+            <a
+              href={ALFURQAN_SVG_PAGE_BASE}
+              target="_blank"
+              rel="noreferrer"
+              dir="ltr"
+              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+            >
+              <span>{ALFURQAN_SVG_PAGE_BASE}</span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
               تفسير ابن كثير الافتراضي — Quran.com

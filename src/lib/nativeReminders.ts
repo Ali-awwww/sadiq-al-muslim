@@ -11,6 +11,36 @@
 // عبر window.Capacitor عمداً حتى لا تُضمَّن شيفرة الإضافة الأصلية
 // في حزمة الويب، لا لأنها غير مثبّتة.
 
+import { toArabicDigits } from './arabic';
+
+/**
+ * نص تذكير الورد الموحّد (3-9): مصدر واحد لنسختي الويب
+ * (App.tsx) والأندرويد (هنا)، ورقم الصفحة بأرقام عربية في
+ * الاثنين. في الأندرويد يُقرأ رقم الصفحة من آخر قراءة محفوظة
+ * لحظة الجدولة، ويُحدَّث عند كل تشغيل للتطبيق.
+ */
+export function wirdReminderText(page: number): { title: string; body: string } {
+  const safePage = Number.isFinite(page) && page >= 1 ? Math.floor(page) : 1;
+  return {
+    title: 'صديق المسلم — حان وقت وردك اليومي',
+    body: `ابدأ قراءة وردك اليومي من الصفحة ${toArabicDigits(safePage)}.`,
+  };
+}
+
+/** صفحة آخر قراءة محفوظة (sadiq_last_read_v1) أو ١ عند غيابها. */
+function lastReadPageFromStorage(): number {
+  try {
+    const raw = window.localStorage.getItem('sadiq_last_read_v1');
+    if (!raw) return 1;
+    const page = (JSON.parse(raw) as { page?: unknown }).page;
+    return typeof page === 'number' && Number.isFinite(page) && page >= 1
+      ? Math.floor(page)
+      : 1;
+  } catch {
+    return 1;
+  }
+}
+
 interface LocalNotificationsPlugin {
   getPending(): Promise<{ notifications: Array<{ id: number }> }>;
   cancel(options: { notifications: Array<{ id: number }> }): Promise<void>;
@@ -134,8 +164,7 @@ export async function syncWirdReminder(enabled: boolean, time: string): Promise<
       notifications: [
         {
           id: NOTIFICATION_ID,
-          title: 'صديق المسلم',
-          body: 'حان وقت وردك اليومي من القرآن الكريم',
+          ...wirdReminderText(lastReadPageFromStorage()),
           schedule: {
             on: { hour, minute },
             every: 'day',
@@ -207,8 +236,7 @@ export async function syncSecondReminder(
       notifications: [
         {
           id: SECOND_REMINDER_NOTIFICATION_ID,
-          title: 'صديق المسلم',
-          body: 'حان وقت وردك اليومي من القرآن الكريم',
+          ...wirdReminderText(lastReadPageFromStorage()),
           schedule: {
             on: { hour, minute },
             every: 'day',

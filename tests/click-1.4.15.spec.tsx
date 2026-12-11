@@ -168,6 +168,9 @@ describe('N4 - OnboardingWizard clicks (180)', () => {
   function wizardProps() {
     return {
       reciters,
+      recitersLoading: false,
+      recitersError: null as string | null,
+      onRetryReciters: vi.fn(),
       initialReciterId: 112,
       initialTheme: 'light' as const,
       initialDailyGoal: 4,
@@ -212,6 +215,31 @@ describe('N4 - OnboardingWizard clicks (180)', () => {
       reminderEnabled: false,
       reminderTime: '08:00',
     });
+  });
+
+  it('O3: retry button actually refetches reciters and disables while loading', () => {
+    const props = {
+      ...wizardProps(),
+      reciters: [] as typeof reciters,
+      recitersError: 'تعذر تحميل قائمة القرّاء',
+    };
+    const { rerender } = render(<OnboardingWizard {...props} />);
+
+    // Error state is shown honestly, retry is enabled.
+    screen.getByText(/تعذر تحميل قائمة القرّاء/);
+    const retry = screen.getByText('إعادة المحاولة') as HTMLButtonElement;
+    expect(retry.disabled).toBe(false);
+    fireEvent.click(retry);
+    expect(props.onRetryReciters).toHaveBeenCalledTimes(1);
+
+    // While the refetch is in flight the button stays, disabled,
+    // with a visible loading status.
+    rerender(<OnboardingWizard {...props} recitersLoading recitersError={null} />);
+    const busy = screen.getByText('جارٍ إعادة المحاولة…') as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    screen.getByText('جارٍ إعادة تحميل قائمة القرّاء…');
+    fireEvent.click(busy);
+    expect(props.onRetryReciters).toHaveBeenCalledTimes(1);
   });
 });
 

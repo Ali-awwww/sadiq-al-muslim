@@ -5,7 +5,7 @@
  * التخزين الدائم هنا عبر localStorage بمفاتيح مستقلة لا تتعارض مع
  * مفاتيح الختمة (sadiq_khatma_v1) ولا آخر قراءة (sadiq_last_read_v1).
  */
-import { toArabicDigits } from './arabic';
+import { minutesLabel } from './arabic';
 import {
   getSeekTimeSecondsForAyah,
   type AyahTimingSegment,
@@ -187,10 +187,10 @@ export function sleepTimerRemainingMs(endsAt: number | null, nowMs: number = Dat
   return Math.max(0, endsAt - nowMs);
 }
 
-/** نص عربي قصير للمتبقي، مثل «متبقٍ ١٤ دقيقة». */
+/** نص عربي قصير للمتبقي بصيغة عدد صحيحة، مثل «متبقٍ دقيقتان». */
 export function formatSleepRemaining(remainingMs: number): string {
   const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
-  return `متبقٍ ${toArabicDigits(minutes)} دقيقة`;
+  return `متبقٍ ${minutesLabel(minutes)}`;
 }
 
 /**

@@ -4,11 +4,13 @@ import { fetchIbnKathirByAyah, fetchSurahUthmani } from '../lib/api';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
 import { shareAyahAsImage } from '../lib/shareImage';
 import {
+  ayahsLabel,
   BASMALA_UTHMANI,
   getRevelationLabel,
   resolvePageFromMeta,
   stripLeadingBasmala,
   toArabicDigits,
+  userErrorMessage,
 } from '../lib/arabic';
 import type { Ayah, QuranMeta, SurahData } from '../types/quran';
 import { TajweedText } from './TajweedText';
@@ -136,20 +138,27 @@ export function TextReader({
     } catch (err) {
       setSurahData(null);
       setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذر تحميل نص السورة. تحقق من الاتصال بالإنترنت.'
+        userErrorMessage(
+          err,
+          'تعذر تحميل نص السورة. تحقق من الاتصال بالإنترنت.'
+        )
       );
     } finally {
       setLoading(false);
     }
   }, [surahNumber]);
 
+  // دالة إلغاء آخر طلب تفسير (2-3): تُحفظ حتى تُلغي إعادةُ
+  // المحاولة أو الانتقالُ لآية أخرى الطلبَ السابق فعلاً، لا أن
+  // تُهمل دالة الإلغاء المرجعة عند إعادة المحاولة.
+  const tafsirCancelRef = useRef<(() => void) | null>(null);
+
   // جلب التفسير في دالة واحدة (B8): يستخدمها أثر تغيّر الآية
   // وزر إعادة المحاولة معاً. ترجع دالة إلغاء حتى لا يكتب طلب
   // قديم فوق تفسير آية أحدث.
   const loadTafsirFor = useCallback(
     (ayahNumberInSurah: number) => {
+      tafsirCancelRef.current?.();
       let cancelled = false;
       setTafsirLoading(true);
       setTafsirError(null);
@@ -161,26 +170,41 @@ export function TextReader({
         .catch((err: unknown) => {
           if (!cancelled) {
             setTafsirError(
-              err instanceof Error
-                ? err.message
-                : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+              userErrorMessage(
+                err,
+                'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+              )
             );
           }
         })
         .finally(() => {
           if (!cancelled) setTafsirLoading(false);
         });
-      return () => {
+      const cancel = () => {
         cancelled = true;
       };
+      tafsirCancelRef.current = cancel;
+      return cancel;
     },
     [surahNumber]
+  );
+
+  // إلغاء طلب التفسير عند فك التركيب أيضاً (قد يكون آخر طلب من
+  // زر إعادة المحاولة لا من أثر تغيّر الآية).
+  useEffect(
+    () => () => {
+      tafsirCancelRef.current?.();
+      tafsirCancelRef.current = null;
+    },
+    []
   );
 
   // Load the tafsir whenever the selected ayah changes; close the sheet
   // (clear the tafsir) when nothing is selected.
   useEffect(() => {
     if (!selectedAyah) {
+      tafsirCancelRef.current?.();
+      tafsirCancelRef.current = null;
       setTafsirHtml(null);
       setTafsirError(null);
       setTafsirLoading(false);
@@ -283,10 +307,12 @@ export function TextReader({
       });
       // shareAyahAsImage يشارك عبر نافذة النظام إن توفرت، وإلا
       // ينزّل الصورة على الجهاز — فالرسالة تذكر النتيجتين بصدق.
-      setShareFeedback('تمت مشاركة صورة الآية أو تنزيلها على جهازك');
+      setShareFeedback(
+        'جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت، وإلا نُزّلت إلى جهازك.'
+      );
       setTimeout(() => setShareFeedback(null), 3000);
     } catch {
-      setShareFeedback('تعذّرت مشاركة صورة الآية أو تنزيلها');
+      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
       setTimeout(() => setShareFeedback(null), 3000);
     } finally {
       setSharingAyah(false);
@@ -432,7 +458,7 @@ export function TextReader({
               <div className="font-quran text-xl font-bold">{surahName}</div>
               <div className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
                 {revelationLabel ? `${revelationLabel} · ` : ''}
-                {toArabicDigits(surahData.numberOfAyahs)} آية
+                {ayahsLabel(surahData.numberOfAyahs)}
               </div>
             </div>
 
@@ -556,6 +582,10 @@ export function TextReader({
             <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
               تفسير ابن كثير · الآية{' '}
               {toArabicDigits(selectedAyah.numberInSurah)}
+              <span className="block text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                هذا الموضع ثابت على تفسير ابن كثير؛ طبعات وترجمة أخرى
+                في تبويب التفسير.
+              </span>
             </div>
             <div className="flex items-center gap-1.5">
               <button

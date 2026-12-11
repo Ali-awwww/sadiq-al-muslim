@@ -4,6 +4,7 @@ import {
   isValidDailyGoal,
   isValidReminderTime,
   nextOnboardingStep,
+  ONBOARDING_STEPS,
   type OnboardingStep,
 } from '../lib/onboarding';
 import { toArabicDigits } from '../lib/arabic';
@@ -19,6 +20,10 @@ export interface OnboardingChoices {
 
 interface OnboardingWizardProps {
   reciters: Reciter[];
+  /** O3: حالة جلب القرّاء عند الأب — الزر يعيد الجلب فعلياً. */
+  recitersLoading: boolean;
+  recitersError: string | null;
+  onRetryReciters: () => void;
   initialReciterId: number;
   initialTheme: ThemeMode;
   initialDailyGoal: number;
@@ -34,8 +39,6 @@ const STEP_TITLES: Record<OnboardingStep, string> = {
   goal: 'الهدف اليومي',
 };
 
-const STEP_ORDER: OnboardingStep[] = ['reciter', 'theme', 'goal'];
-
 /**
  * معالج الإعداد الأولي (180): 3 خطوات قابلة للتخطي بالكامل،
  * يُعرض مرة واحدة عند أول فتح. لا يمنع الوصول للقارئ أبداً —
@@ -43,6 +46,9 @@ const STEP_ORDER: OnboardingStep[] = ['reciter', 'theme', 'goal'];
  */
 export function OnboardingWizard({
   reciters,
+  recitersLoading,
+  recitersError,
+  onRetryReciters,
   initialReciterId,
   initialTheme,
   initialDailyGoal,
@@ -60,6 +66,9 @@ export function OnboardingWizard({
   // O3: إن طال غياب قائمة القرّاء نعرض حالة خطأ بدل «جارٍ تحميل» أبدي.
   const [recitersWaitExpired, setRecitersWaitExpired] = useState(false);
   const [recitersRetryTick, setRecitersRetryTick] = useState(0);
+  // O3: أُطلقت إعادة جلب من الزر ولم تنتهِ بعد — يبقى الزر ظاهراً
+  // معطّلاً مع بيان الحالة بدل أن يختفي أثناء التحميل.
+  const [recitersRetrying, setRecitersRetrying] = useState(false);
   // F-O1: إخبار المستخدم بأي تصحيح لقيمة غير صالحة.
   const [goalCorrection, setGoalCorrection] = useState<string | null>(null);
 
@@ -72,6 +81,16 @@ export function OnboardingWizard({
     const id = setTimeout(() => setRecitersWaitExpired(true), 8000);
     return () => clearTimeout(id);
   }, [reciters.length, recitersRetryTick]);
+
+  useEffect(() => {
+    if (!recitersLoading) setRecitersRetrying(false);
+  }, [recitersLoading]);
+
+  const retryReciters = () => {
+    setRecitersRetrying(true);
+    setRecitersRetryTick((v) => v + 1);
+    onRetryReciters();
+  };
 
   const choices: OnboardingChoices = {
     defaultReciterId: reciterId,
@@ -102,12 +121,12 @@ export function OnboardingWizard({
           يمكنك تغيير كل شيء لاحقاً من الإعدادات.
         </p>
         <p className="mt-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
-          الخطوة {toArabicDigits(STEP_ORDER.indexOf(step) + 1)} من{' '}
-          {toArabicDigits(3)}
+          الخطوة {toArabicDigits(ONBOARDING_STEPS.indexOf(step) + 1)} من{' '}
+          {toArabicDigits(ONBOARDING_STEPS.length)}
         </p>
 
         <div className="mt-4 flex items-center gap-1.5" aria-hidden="true">
-          {(['reciter', 'theme', 'goal'] as const).map((s) => (
+          {ONBOARDING_STEPS.map((s) => (
             <span
               key={s}
               className={`h-1.5 flex-1 rounded-full ${
@@ -142,18 +161,24 @@ export function OnboardingWizard({
                   {reciterId === r.id && <Check className="h-4 w-4" />}
                 </button>
               ))
-            ) : recitersWaitExpired ? (
+            ) : recitersError || recitersWaitExpired || recitersRetrying ? (
               <div className="space-y-2">
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  تعذّر تحميل قائمة القرّاء حتى الآن. يمكنك المتابعة
-                  وسيبقى القارئ الافتراضي الحالي.
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-xs text-neutral-500 dark:text-neutral-400"
+                >
+                  {recitersLoading
+                    ? 'جارٍ إعادة تحميل قائمة القرّاء…'
+                    : `${recitersError ?? 'تعذّر تحميل قائمة القرّاء حتى الآن.'} يمكنك المتابعة وسيبقى القارئ الافتراضي الحالي.`}
                 </p>
                 <button
                   type="button"
-                  onClick={() => setRecitersRetryTick((v) => v + 1)}
-                  className="min-h-[44px] rounded-xl border border-neutral-300 px-4 text-xs font-bold text-black dark:border-neutral-700 dark:text-white"
+                  onClick={retryReciters}
+                  disabled={recitersLoading}
+                  className="min-h-[44px] rounded-xl border border-neutral-300 px-4 text-xs font-bold text-black disabled:opacity-50 dark:border-neutral-700 dark:text-white"
                 >
-                  إعادة المحاولة
+                  {recitersLoading ? 'جارٍ إعادة المحاولة…' : 'إعادة المحاولة'}
                 </button>
               </div>
             ) : (

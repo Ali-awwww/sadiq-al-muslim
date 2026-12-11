@@ -27,7 +27,7 @@ describe('168 - partial reciters list shows who is missing', () => {
   it('names the missing reciters by their verified names', () => {
     expect(getUnavailableReciterNames([reciter(112), reciter(92)])).toEqual([
       'محمد أيوب',
-      'أحمد طالب بن حميد',
+      'أحمد بن حميد بن طالب',
       'فارس عباد',
       'محمود خليل الحصري',
       'مشاري العفاسي',

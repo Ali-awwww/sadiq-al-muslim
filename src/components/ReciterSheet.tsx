@@ -1,5 +1,5 @@
 import { Check, Loader2, RotateCcw, X } from 'lucide-react';
-import { toArabicDigits } from '../lib/arabic';
+import { surahsLabel } from '../lib/arabic';
 import type { Reciter } from '../types/quran';
 
 interface ReciterSheetProps {
@@ -54,7 +54,7 @@ export function ReciterSheet({
         {loading ? (
           <div className="flex flex-col items-center justify-center py-10 gap-3 text-sm text-neutral-500 dark:text-neutral-400">
             <Loader2 className="h-6 w-6 animate-spin text-black dark:text-white" />
-            <span>جارٍ تحميل قائمة القراء...</span>
+            <span>جارٍ تحميل قائمة القرّاء...</span>
           </div>
         ) : error ? (
           <div className="flex flex-col items-center justify-center py-8 gap-3 text-center">
@@ -103,7 +103,7 @@ export function ReciterSheet({
                     </div>
                     {moshaf && (
                       <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                        {moshaf.name} · {toArabicDigits(moshaf.surah_total)} سورة
+                        {moshaf.name} · {surahsLabel(moshaf.surah_total)}
                       </div>
                     )}
                     {reciter.moshaf.length > 1 && (
@@ -111,7 +111,7 @@ export function ReciterSheet({
                         ومصاحف أخرى في صفحة القرّاء:{' '}
                         {reciter.moshaf
                           .slice(1)
-                          .map((m) => `${m.name} (${toArabicDigits(m.surah_total)} سورة)`)
+                          .map((m) => `${m.name} (${surahsLabel(m.surah_total)})`)
                           .join('، ')}
                       </div>
                     )}

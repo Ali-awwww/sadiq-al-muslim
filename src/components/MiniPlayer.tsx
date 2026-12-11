@@ -11,9 +11,13 @@ import {
   isInfiniteRepeat,
   isRepeatDataReady,
 } from '../lib/audioPlayback';
-import { formatAudioTime, toArabicDigits } from '../lib/arabic';
+import { ayahsLabel, formatAudioTime, secondsLabel, timesLabel, toArabicDigits } from '../lib/arabic';
 
 type PanelKind = 'speed' | 'sleep' | 'repeat' | null;
+
+/** سرعة بأرقام عربية وفاصلة عشرية عربية: «٠٫٥×». */
+const formatSpeed = (speed: number): string =>
+  `${toArabicDigits(String(speed).replace('.', '٫'))}×`;
 
 export function MiniPlayer() {
   const {
@@ -142,8 +146,8 @@ export function MiniPlayer() {
               backgroundSize: `${progressPct}% 100%`,
             }}
           />
-          <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400 w-10 text-right">
-            {duration > 0 ? formatAudioTime(duration) : '--:--'}
+          <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400 w-14 text-right">
+            {duration > 0 ? formatAudioTime(duration) : 'غير معروف'}
           </span>
         </div>
 
@@ -291,7 +295,7 @@ export function MiniPlayer() {
             <button
               type="button"
               onClick={() => togglePanel('speed')}
-              aria-label="سرعة التشغيل"
+              aria-label={`سرعة التشغيل: ${formatSpeed(playbackSpeed)}`}
               aria-expanded={openPanel === 'speed'}
               className={`flex h-10 min-w-10 items-center justify-center gap-0.5 rounded-full px-2 text-xs font-bold ${
                 openPanel === 'speed' || playbackSpeed !== 1
@@ -300,7 +304,7 @@ export function MiniPlayer() {
               }`}
             >
               <Gauge className="h-4 w-4" />
-              <span>{toArabicDigits(String(playbackSpeed))}×</span>
+              <span>سرعة {formatSpeed(playbackSpeed)}</span>
             </button>
 
             <button
@@ -355,9 +359,10 @@ export function MiniPlayer() {
                   type="button"
                   onClick={() => setPlaybackSpeed(speed)}
                   aria-pressed={playbackSpeed === speed}
+                  aria-label={`سرعة ${formatSpeed(speed)}`}
                   className={chip(playbackSpeed === speed)}
                 >
-                  {toArabicDigits(String(speed))}×
+                  {formatSpeed(speed)}
                 </button>
               ))}
             </div>
@@ -460,7 +465,7 @@ export function MiniPlayer() {
               </label>
               <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
                 {currentSurahAyahCount > 0
-                  ? `من أصل ${toArabicDigits(currentSurahAyahCount)} آية`
+                  ? `عدد آيات السورة: ${ayahsLabel(currentSurahAyahCount)}`
                   : ''}
               </span>
             </div>
@@ -481,7 +486,7 @@ export function MiniPlayer() {
                   aria-pressed={repeatCount === count}
                   className={chip(repeatCount === count)}
                 >
-                  {toArabicDigits(count)} مرات
+                  {timesLabel(count)}
                 </button>
               ))}
               <button
@@ -503,7 +508,7 @@ export function MiniPlayer() {
                   aria-pressed={repeatGap === gap}
                   className={chip(repeatGap === gap)}
                 >
-                  {gap === 0 ? 'بدون فاصل' : `${toArabicDigits(gap)} ثوانٍ`}
+                  {gap === 0 ? 'بدون فاصل' : secondsLabel(gap)}
                 </button>
               ))}
             </div>

@@ -11,13 +11,14 @@ import { UpdateInstallButton } from './components/UpdateInstallButton';
 import { AudioProvider, useAudio } from './context/AudioContext';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
-import { getTodayDateString } from './lib/arabic';
+import { getTodayDateString, userErrorMessage } from './lib/arabic';
 import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
 import {
   cancelEveningNudge,
   isNativePlatform,
   scheduleEveningNudge,
   syncWirdReminder,
+  wirdReminderText,
 } from './lib/nativeReminders';
 import { isOnboardingDone, ONBOARDING_DONE_KEY } from './lib/onboarding';
 import { checkUpdateForLaunch, dismissUpdateForToday, getUpdateSummary } from './lib/updateCheck';
@@ -126,26 +127,27 @@ function AppShell() {
       const res = await fetchQuranMeta();
       setMeta(res.data);
     } catch (err) {
-      setMetaError(
-        err instanceof Error ? err.message : 'تعذر تحميل فهرس السور والأجزاء'
-      );
+      setMetaError(userErrorMessage(err, 'تعذر تحميل فهرس السور والأجزاء'));
     } finally {
       setMetaLoading(false);
     }
   }, []);
 
+  // O3: حارس تسلسل — نتيجة طلب قديم لا تكتب فوق طلب أحدث.
+  const loadRecitersSeqRef = useRef(0);
   const loadReciters = useCallback(async () => {
+    const seq = ++loadRecitersSeqRef.current;
     setRecitersLoading(true);
     setRecitersError(null);
     try {
       const res = await fetchAllowedReciters();
+      if (seq !== loadRecitersSeqRef.current) return;
       setReciters(res.data);
     } catch (err) {
-      setRecitersError(
-        err instanceof Error ? err.message : 'تعذر تحميل قائمة القراء'
-      );
+      if (seq !== loadRecitersSeqRef.current) return;
+      setRecitersError(userErrorMessage(err, 'تعذر تحميل قائمة القرّاء'));
     } finally {
-      setRecitersLoading(false);
+      if (seq === loadRecitersSeqRef.current) setRecitersLoading(false);
     }
   }, []);
 
@@ -163,6 +165,20 @@ function AppShell() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // 3-36: فشل الحفظ على الجهاز (يطلقه useLocalStorage مكبوح
+  // التكرار) — إشعار صادق قابل للإغلاق، مرة واحدة في الجلسة.
+  const [storageSaveFailed, setStorageSaveFailed] = useState(false);
+  const storageWarningShownRef = useRef(false);
+  useEffect(() => {
+    const handler = () => {
+      if (storageWarningShownRef.current) return;
+      storageWarningShownRef.current = true;
+      setStorageSaveFailed(true);
+    };
+    window.addEventListener('sadiq:storage-save-failed', handler);
+    return () => window.removeEventListener('sadiq:storage-save-failed', handler);
   }, []);
 
   // Daily Wird Browser Notification Scheduler (web only: on Android the
@@ -197,9 +213,8 @@ function AppShell() {
       const notifyWirdOnce = (lastNotifiedRef: { current: string | null }) => {
         if (lastNotifiedRef.current === todayStr) return;
         lastNotifiedRef.current = todayStr;
-        new Notification('صديق المسلم — حان وقت وردك اليومي', {
-          body: `ابدأ قراءة وردك اليومي من الصفحة ${lastRead?.page ?? 1}.`,
-        });
+        const { title, body } = wirdReminderText(lastRead?.page ?? 1);
+        new Notification(title, { body });
       };
       if (khatma.reminderEnabled && hhmm === khatma.reminderTime) {
         notifyWirdOnce(lastNotifiedDateRef);
@@ -435,7 +450,10 @@ function AppShell() {
           }`}
         >
           <p className="text-sm font-bold text-black dark:text-white">
-            يوجد تحديث جديد {updateInfo.version}
+            يوجد تحديث جديد{' '}
+            <span dir="ltr" className="tabular-nums">
+              {updateInfo.version}
+            </span>
           </p>
           {getUpdateSummary(updateInfo.body) && (
             <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -462,6 +480,26 @@ function AppShell() {
         </div>
       )}
 
+      {storageSaveFailed && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 top-3 z-50 mx-auto flex max-w-md items-start gap-2 rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95"
+        >
+          <p className="flex-1 text-xs leading-relaxed font-semibold text-black dark:text-white">
+            تعذّر الحفظ على هذا الجهاز، فقد تضيع تغييراتك عند إعادة فتح
+            التطبيق.
+          </p>
+          <button
+            type="button"
+            aria-label="إغلاق تنبيه فشل الحفظ"
+            onClick={() => setStorageSaveFailed(false)}
+            className="min-h-[36px] shrink-0 rounded-xl border border-neutral-200 px-3 text-xs font-bold text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
+
       <MiniPlayer />
       {(activeTab !== 'mushaf' || mushafControlsVisible) && (
         <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
@@ -470,6 +508,9 @@ function AppShell() {
       {!onboardingDone && (
         <OnboardingWizard
           reciters={reciters}
+          recitersLoading={recitersLoading}
+          recitersError={recitersError}
+          onRetryReciters={() => void loadReciters()}
           initialReciterId={settings.defaultReciterId}
           initialTheme={settings.theme}
           initialDailyGoal={khatma.dailyGoalPages}

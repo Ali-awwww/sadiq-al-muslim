@@ -27,13 +27,22 @@ import {
   type SurahPlaylist,
 } from '../lib/playlists';
 import {
+  ayahsLabel,
+  countLabel,
   formatAudioTime,
   getRevelationLabel,
   resolveJuzFromMeta,
+  surahsLabel,
   toArabicDigits,
 } from '../lib/arabic';
 import { cacheAndDownloadAudio, deleteCachedAudio, isAudioUrlCached } from '../lib/cache';
 import type { QuranMeta, Reciter, SurahReference } from '../types/quran';
+
+/** أسماء مفصولة بفواصل و«و» قبل الأخير: «أ، ب وج». */
+function joinArabicNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join('، ')} و${names[names.length - 1]}`;
+}
 
 interface RecitersViewProps {
   reciters: Reciter[];
@@ -303,7 +312,14 @@ export function RecitersView({
         setPlayNotice('لا تتوفر أيٌّ من سور هذه القائمة لدى القارئ الافتراضي.');
         return;
       }
-      setPlayNotice(null);
+      // إسقاط السور غير المتوفرة لا يكون صامتاً: يُشعَر المستخدم
+      // بما سيُشغَّل وما لن يُشغَّل قبل بدء التشغيل.
+      const droppedCount = clean.length - queueList.length;
+      setPlayNotice(
+        droppedCount > 0
+          ? `سيُشغَّل ${surahsLabel(queueList.length)} من القائمة — ${surahsLabel(droppedCount)} غير ${droppedCount === 2 ? 'متوفرتان' : 'متوفرة'} لدى القارئ الافتراضي فلن تُشغَّل.`
+          : null
+      );
       await playSurahFromReciter(
         reciter,
         best.moshaf,
@@ -321,7 +337,12 @@ export function RecitersView({
   const handleDownloadAlbum = async () => {
     if (!openReciter || !activeMoshaf) return;
     const targets = allSurahs.filter((s) => availableSurahSet.has(s.number));
-    if (targets.length === 0) return;
+    if (targets.length === 0) {
+      setAlbumDownloadError(
+        'لا توجد سور متوفرة في هذا المصحف لحفظها للاستماع دون اتصال.'
+      );
+      return;
+    }
 
     abortControllerRef.current = new AbortController();
     cancelAlbumDownloadRef.current = false;
@@ -359,7 +380,7 @@ export function RecitersView({
         // توقف التنزيل في المنتصف: أظهر للمستخدم ما تم وما فشل بدل الفشل الصامت
         failedSurah = currentSurahName || null;
         setAlbumDownloadError(
-          `تعذّر إكمال الحفظ — حُفظت ${toArabicDigits(done)} من ${toArabicDigits(targets.length)} سورة${failedSurah ? ` (توقّف عند سورة ${failedSurah})` : ''}، أعد المحاولة.`
+          `تعذّر إكمال الحفظ — حُفظت ${toArabicDigits(done)} من أصل ${surahsLabel(targets.length)}${failedSurah ? ` (توقّف عند سورة ${failedSurah})` : ''}، أعد المحاولة.`
         );
       }
     } finally {
@@ -373,7 +394,7 @@ export function RecitersView({
     return (
       <div className="mx-auto max-w-4xl px-4 py-20 flex flex-col items-center justify-center gap-3 text-sm text-neutral-500">
         <Loader2 className="h-7 w-7 animate-spin text-black dark:text-white" />
-        <span>جارٍ تحميل قائمة القراء...</span>
+        <span>جارٍ تحميل قائمة القرّاء...</span>
       </div>
     );
   }
@@ -406,6 +427,10 @@ export function RecitersView({
               setSelectedMoshafIdx(0);
               setJuzFilter('all');
               setSurahQuery('');
+              // رسائل السياق السابق لا تظهر قديمة في سياق آخر.
+              setPlayNotice(null);
+              setAlbumDownloadError(null);
+              setSingleDownloadError(null);
             }}
             className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-neutral-200 px-3 text-xs font-semibold text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-950"
           >
@@ -425,7 +450,12 @@ export function RecitersView({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setSelectedMoshafIdx(idx)}
+                onClick={() => {
+                  setSelectedMoshafIdx(idx);
+                  setPlayNotice(null);
+                  setAlbumDownloadError(null);
+                  setSingleDownloadError(null);
+                }}
                 className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   idx === selectedMoshafIdx
                     ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
@@ -449,7 +479,7 @@ export function RecitersView({
             <span>
               {availableSurahSet.size >= 114
                 ? 'تشغيل المصحف كاملاً'
-                : `تشغيل السور المتوفرة (${toArabicDigits(availableSurahSet.size)} سورة)`}
+                : `تشغيل السور المتوفرة (${surahsLabel(availableSurahSet.size)})`}
             </span>
           </button>
 
@@ -558,6 +588,7 @@ export function RecitersView({
             const isDownloadingThis = downloadingUrl === url;
             const knownDuration =
               isThisActive && activeDuration > 0 ? activeDuration : durationsMap[url];
+            const revelationLabel = getRevelationLabel(surah.revelationType);
 
             return (
               <div
@@ -574,6 +605,7 @@ export function RecitersView({
                   disabled={!isAvailable || !activeMoshaf}
                   onClick={() => {
                     if (!activeMoshaf || !isAvailable) return;
+                    setPlayNotice(null);
                     if (isThisActive) {
                       togglePlayPause();
                     } else {
@@ -613,9 +645,13 @@ export function RecitersView({
                       </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                      <span>{getRevelationLabel(surah.revelationType)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{toArabicDigits(surah.numberOfAyahs)} آية</span>
+                      {revelationLabel && (
+                        <>
+                          <span>{revelationLabel}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
+                      <span>{ayahsLabel(surah.numberOfAyahs)}</span>
                       {knownDuration ? (
                         <>
                           <span aria-hidden="true">·</span>
@@ -733,7 +769,7 @@ export function RecitersView({
           <p className="mt-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
             {unavailableNames.length === 1
               ? `القارئ ${unavailableNames[0]} غير متاح حالياً.`
-              : `القرّاء ${unavailableNames.join('، ')} غير متاحين حالياً.`}
+              : `القرّاء ${joinArabicNames(unavailableNames)} غير ${unavailableNames.length === 2 ? 'متاحان' : 'متاحون'} حالياً.`}
           </p>
         )}
       </header>
@@ -742,15 +778,18 @@ export function RecitersView({
       <section className="mb-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
         <button
           type="button"
-          onClick={() => setFavsOpen((v) => !v)}
+          onClick={() => {
+            setFavsOpen((v) => !v);
+            setPlayNotice(null);
+          }}
           aria-expanded={favsOpen}
           className="flex min-h-[44px] w-full items-center justify-between text-sm font-bold text-black dark:text-white"
         >
           <span>
             المفضلة وقوائم التشغيل{' '}
             <span className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">
-              ({toArabicDigits(favouriteSurahs.length)} سورة مفضلة ·{' '}
-              {toArabicDigits(playlists.length)} قائمة)
+              ({countLabel(favouriteSurahs.length, 'سورة مفضلة واحدة', 'سورتان مفضلتان', 'سور مفضلة', 'سورة مفضلة')} ·{' '}
+              {countLabel(playlists.length, 'قائمة واحدة', 'قائمتان', 'قوائم', 'قائمة')})
             </span>
           </span>
           <span className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -854,7 +893,7 @@ export function RecitersView({
                           {pl.name}
                         </div>
                         <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                          {toArabicDigits(pl.surahNumbers.length)} سورة
+                          {surahsLabel(pl.surahNumbers.length)}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -913,6 +952,9 @@ export function RecitersView({
               onClick={() => {
                 setOpenReciterId(reciter.id);
                 setSelectedMoshafIdx(0);
+                setPlayNotice(null);
+                setAlbumDownloadError(null);
+                setSingleDownloadError(null);
               }}
               className="flex min-h-[112px] flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-5 text-right transition-colors hover:border-black dark:border-neutral-800 dark:bg-black dark:hover:border-white"
             >
@@ -933,7 +975,7 @@ export function RecitersView({
                 </h2>
                 {primaryMoshaf && (
                   <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                    {primaryMoshaf.name} · {toArabicDigits(primaryMoshaf.surah_total)} سورة
+                    {primaryMoshaf.name} · {surahsLabel(primaryMoshaf.surah_total)}
                   </p>
                 )}
               </div>
