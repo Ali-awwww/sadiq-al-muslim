@@ -36,9 +36,11 @@ describe('quran font is bundled locally (KFGQPC)', () => {
     );
     expect(css).toContain('font-display: swap');
     // .font-quran يقرأ متغير الخط المختار في الإعدادات
-    // (خيارات الخطوط 2026-12-11) واحتياطيه خط المجمع أولاً.
+    // (خيارات الخطوط 2026-12-11) واحتياطيه قبل أول نشر هو
+    // الافتراضي الحالي DigitalKhatt New Madina (المقارنة
+    // المرجعية 2026-12-11) — خط مضمّن محلياً لا CDN.
     expect(css).toMatch(
-      /\.font-quran\s*\{\s*font-family:\s*var\(\s*--quran-font-family,\s*'KFGQPC HAFS Uthmanic Script'/
+      /\.font-quran\s*\{\s*font-family:\s*var\(\s*--quran-font-family,\s*'DigitalKhatt New Madina'/
     );
   });
 

@@ -66,7 +66,9 @@ describe('benchmark apply - default font', () => {
       /const DEFAULT_SETTINGS: AppSettings = \{[^}]*\}/s
     )?.[0];
     expect(defaults).toBeTruthy();
-    expect(defaults).not.toContain('quranFontId');
+    // لا إسناد quranFontId في الافتراضيات (ذكر الاسم في
+    // تعليق توثيقي داخل الكتلة لا يعني كتابته في الإعدادات).
+    expect(defaults).not.toMatch(/quranFontId\s*:/);
   });
 });
 
