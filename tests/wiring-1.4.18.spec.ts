@@ -99,7 +99,7 @@ describe('1.4.18 wiring guards', () => {
     const notes = read('RELEASE_NOTES.md');
     expect(notes).toContain('__TAG__');
     expect(notes).toContain('__SHA256__');
-    expect(notes).toContain('versionCode 27');
+    expect(notes).toContain('versionCode 28');
     const bullets = notes
       .split('\n')
       .filter((l) => l.startsWith('- '));
