@@ -36,12 +36,25 @@ const SAADI_1_2 =
 const MUYASSAR_2_2 =
   'ذلك القرآن هو الكتاب العظيم الذي لا شَكَّ أنه من عند الله، فلا يصح أن يرتاب فيه أحد لوضوحه، ينتفع به المتقون بالعلم النافع والعمل الصالح.';
 
-/** نص HTML للمقارنة: فراغات موحّدة وعلامتا الاقتباس موحّدتان —
- *  الهيكلة تغيّر الفراغات بين الفقرات و﴿﴾ فقط، لا الحروف. */
+/**
+ * نص HTML للمقارنة بعد الاستثناءين المعلنين فقط:
+ * - علامتا الاقتباس: ( ) و{ } في المصدر تصيران ﴿﴾ في العرض،
+ *   فتُوحَّد كلها هنا إلى ( ) — أي تغيير آخر في الحروف يفشل.
+ * - حدود الفقرات فراغات عرض: textContent يلصق الفقرات المتجاورة
+ *   بلا فاصل، فيُزرع فراغ بعد كل إغلاق كتلة قبل الاستخراج حتى
+ *   لا يُحسب حدّ فقرة فقدَ حرفٍ ولا يختفي فراغ كان في المصدر.
+ * حذف فقرة تكرار الآية الافتتاحية يطبّقه كل اختبار صراحة على
+ * توقّعه، لا هذه الدالة.
+ */
 function comparableText(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const spaced = html.replace(
+    /<\/(p|li|blockquote|h[1-6])>/gi,
+    '</$1> '
+  );
+  const doc = new DOMParser().parseFromString(spaced, 'text/html');
   return (doc.body.textContent ?? '')
-    .replace(/[﴿﴾]/g, (c) => (c === '﴿' ? '(' : ')'))
+    .replace(/[﴿{]/g, '(')
+    .replace(/[﴾}]/g, ')')
     .replace(/\s+/g, ' ')
     .replace(/\(\s+/g, '(')
     .replace(/\s+\)/g, ')')
@@ -183,9 +196,15 @@ describe('tafsir display - font size setting', () => {
         onChange={onChange}
       />
     );
+    // لا jest-dom في هذا المشروع: خاصية disabled مباشرة كما في
+    // بقية اختبارات المستودع.
     expect(
-      screen.getByRole('button', { name: 'تكبير خط التفسير' })
-    ).toBeDisabled();
+      (
+        screen.getByRole('button', {
+          name: 'تكبير خط التفسير',
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
     rerender(
       <TafsirFontSizeControls
         value={TAFSIR_FONT_SIZE_MIN}
@@ -193,8 +212,12 @@ describe('tafsir display - font size setting', () => {
       />
     );
     expect(
-      screen.getByRole('button', { name: 'تصغير خط التفسير' })
-    ).toBeDisabled();
+      (
+        screen.getByRole('button', {
+          name: 'تصغير خط التفسير',
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
   });
 
   it('the size round-trips through backup; out-of-range is rejected', () => {
