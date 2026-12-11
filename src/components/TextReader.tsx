@@ -642,10 +642,12 @@ export function TextReader({
               </p>
             )}
 
-            {/* Flowing Uthmani text: one continuous paragraph, tap an ayah to box-highlight it */}
+            {/* Flowing Uthmani text: one continuous paragraph, tap an ayah to box-highlight it.
+                بلا text-justify (أمر علي 2026-12-11): التمديد يباعد الحروف
+                والكلمات فيبتعد النص عن شكل صفحة المصحف؛ المحاذاة طبيعية لليمين. */}
             <p
-              className="font-quran text-justify"
-              style={{ fontSize: fontSizePx, lineHeight: 2.15 }}
+              className="font-quran"
+              style={{ fontSize: fontSizePx, lineHeight: 2.2 }}
             >
               {surahData.ayahs.map((ayah: Ayah) => {
                 const displayText = getDisplayText(ayah);
@@ -863,7 +865,7 @@ export function TextReader({
             </div>
           </div>
           <div className="flex-1 overflow-y-auto px-4 pb-6">
-            <p className="font-quran mb-4 text-justify text-[22px] leading-[2.1] text-neutral-900 dark:text-neutral-100">
+            <p className="font-quran mb-4 text-[24px] leading-[2.2] text-neutral-900 dark:text-neutral-100">
               <TajweedText
                 text={getDisplayText(selectedAyah)}
                 enabled={tajweedEnabled}

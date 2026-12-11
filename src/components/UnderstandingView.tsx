@@ -703,7 +703,7 @@ export function UnderstandingView({
             <h2 className="font-quran text-xl font-bold text-center text-black dark:text-white">
               {uthmaniForSelected?.name ?? 'جارٍ تحميل اسم السورة...'}
             </h2>
-            <div className="font-quran text-2xl leading-[2.3] text-justify text-black dark:text-white">
+            <div className="font-quran text-[28px] leading-[2.2] text-black dark:text-white">
               {uthmaniForSelected?.ayahs.map((ayah) => (
                 <span key={ayah.number}>
                   <TajweedText

@@ -35,7 +35,7 @@ import type {
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
-  fontSize: 26,
+  fontSize: 30,
   defaultReciterId: 112,
   tajweedEnabled: false,
   tafsirBookId: 14,
