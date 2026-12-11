@@ -18,21 +18,26 @@ import { getTodayDateString } from '../src/lib/arabic';
 import { shareAyahAsImage } from '../src/lib/shareImage';
 import type { KhatmaState } from '../src/types/quran';
 
-vi.mock('../src/lib/api', () => ({
-  fetchAyahByNumber: vi.fn(async () => ({
-    data: {
-      number: 8,
-      text: 'الم ذلك الكتاب',
-      numberInSurah: 1,
-      page: 2,
-      surah: { number: 2, name: 'البقرة' },
-    },
-    fromCache: false,
-  })),
-  DEFAULT_AYAH_SAMPLE_FALLBACK: { url: 'https://example.com/sample.mp3' },
-  ALQURAN_BASE: 'https://api.alquran.cloud/v1',
-  MP3QURAN_RECITERS_URL: 'https://www.mp3quran.net/api/v3/reciters',
-}));
+// محاكاة جزئية: fetchAyahByNumber وحده مُستبدَل (آية اليوم في
+// الختمة)؛ بقية الوحدة حقيقية — الثوابت وتعريفات كتب التفسير
+// (TAFSIR_BOOKS/resolveTafsirBook) كما في الإنتاج، فلا تنكسر
+// المحاكاة كلما أُضيف تصدير جديد تستخدمه الإعدادات.
+vi.mock('../src/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/lib/api')>();
+  return {
+    ...actual,
+    fetchAyahByNumber: vi.fn(async () => ({
+      data: {
+        number: 8,
+        text: 'الم ذلك الكتاب',
+        numberInSurah: 1,
+        page: 2,
+        surah: { number: 2, name: 'البقرة' },
+      },
+      fromCache: false,
+    })),
+  };
+});
 
 vi.mock('../src/lib/shareImage', () => ({
   shareAyahAsImage: vi.fn(async () => undefined),
