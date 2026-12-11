@@ -92,13 +92,15 @@ describe('1.4.17 wiring guards', () => {
     expect(api).toContain('isFallback: true');
   });
 
-  it('workflow: versions bumped to 1.4.18 / versionCode 23', () => {
+  it('workflow: versions bumped to 1.5.0 / versionCode 24', () => {
     const wf = read('.github/workflows/android-release.yml');
-    expect(wf).toContain('v1.4.18');
-    expect(wf).not.toContain('v1.4.17');
-    expect(wf).toContain('versionCode 23');
-    expect(wf).not.toContain('versionCode 22');
-    expect(wf).toContain('خطة الختمة');
+    expect(wf).toContain('v1.5.0');
+    expect(wf).not.toContain('v1.4.18');
+    // B6: versionCode literal lives in RELEASE_NOTES.md, the single
+    // source of the release notes the workflow publishes.
+    expect(read('RELEASE_NOTES.md')).toContain('versionCode 24');
+    expect(wf).not.toContain('versionCode 23');
+    expect(wf).toContain('--notes-file release-notes.md');
   });
 
   it('no HIFZ anywhere in the new/changed src files', () => {

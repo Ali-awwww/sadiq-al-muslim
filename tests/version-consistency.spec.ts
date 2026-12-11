@@ -37,7 +37,14 @@ describe('160 - version consistency (CURRENT_VERSION guard)', () => {
     for (const v of workflowVersions) {
       expect(v).toBe(`v${pkgVersion}`);
     }
-    const workflowCodes = [...new Set(workflow.match(/versionCode \d+/g) ?? [])];
+    // B6: the versionCode literal lives in RELEASE_NOTES.md (single
+    // source of the notes); the workflow guard greps both files.
+    const notes = read('RELEASE_NOTES.md');
+    const workflowCodes = [
+      ...new Set(
+        [...(workflow.match(/versionCode \d+/g) ?? []), ...(notes.match(/versionCode \d+/g) ?? [])]
+      ),
+    ];
     expect(workflowCodes.length).toBeGreaterThan(0);
     for (const c of workflowCodes) {
       expect(c).toBe(`versionCode ${gradleCode}`);
