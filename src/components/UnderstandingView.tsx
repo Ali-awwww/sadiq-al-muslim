@@ -9,12 +9,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
 import {
-  fetchIbnKathirByAyah,
   fetchSurahUthmani,
-  fetchTafsir,
+  fetchTafsirByAyah,
   fetchTranslation,
   getAyahSampleAudio,
-  TAFSIR_EDITIONS,
+  resolveTafsirBook,
+  TAFSIR_BOOKS,
   TRANSLATION_EDITIONS,
 } from '../lib/api';
 import {
@@ -35,6 +35,10 @@ interface UnderstandingViewProps {
   /** Settings toggle «تفعيل ألوان التجويد افتراضياً» — initial value
    *  of the in-tab tajweed switch (the user can still flip it in-tab). */
   tajweedEnabled?: boolean;
+  /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
+   * المعروض ابتداءً، وتبديله من هنا يُحفظ عبر onSelectTafsirBook. */
+  tafsirBookId?: number;
+  onSelectTafsirBook?: (bookId: number) => void;
 }
 
 type SubMode = 'tafsir' | 'tajweed';
@@ -44,6 +48,8 @@ export function UnderstandingView({
   initialAyah,
   isDark,
   tajweedEnabled,
+  tafsirBookId,
+  onSelectTafsirBook,
 }: UnderstandingViewProps) {
   const { playAyahSample } = useAudio();
 
@@ -55,7 +61,20 @@ export function UnderstandingView({
   const [uthmaniLoading, setUthmaniLoading] = useState(true);
   const [uthmaniError, setUthmaniError] = useState<string | null>(null);
 
-  const [tafsirEdition, setTafsirEdition] = useState<string>('14');
+  // المعروض: كتاب التفسير المختار من الإعدادات (معرّفه نصاً)
+  // أو الترجمة الإنجليزية — الترجمة عرض مؤقت لا يُحفظ كتاباً.
+  const [tafsirEdition, setTafsirEdition] = useState<string>(() =>
+    String(resolveTafsirBook(tafsirBookId).id)
+  );
+
+  // تبديل الكتاب من الإعدادات والتبويب مفتوح يتبعه المعروض،
+  // إلا إن كان المستخدم يعرض الترجمة فلا تُنتزع منه.
+  useEffect(() => {
+    const bookId = String(resolveTafsirBook(tafsirBookId).id);
+    setTafsirEdition((prev) =>
+      prev === 'en.sahih' || prev === bookId ? prev : bookId
+    );
+  }, [tafsirBookId]);
   // المحتوى موسوم بسورة/آية/طبعة جلبه (3-3) حتى لا يُعرض تفسير
   // آية سابقة تحت عنوان الآية المختارة الآن.
   const [tafsirContent, setTafsirContent] = useState<{
@@ -140,27 +159,10 @@ export function UnderstandingView({
       setTafsirLoading(true);
       setTafsirError(null);
       try {
-        if (editionId === '14') {
-          const res = await fetchIbnKathirByAyah(surahNum, ayahNum);
-          if (!isCurrent()) return;
-          // تحقق هوية (الجولة ٤، 2-8) كما في فرعي الترجمة/
-          // التفسير: نص لآية أخرى لا يُوسم باسم المطلوبة.
-          if (res.data.surah !== surahNum || res.data.ayah !== ayahNum) {
-            setTafsirContent(null);
-            setTafsirError('تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.');
-            return;
-          }
-          setTafsirContent({
-            text: res.data.text,
-            isHtml: true,
-            editionName: res.data.resourceName || 'تفسير ابن كثير',
-            surah: surahNum,
-            ayah: ayahNum,
-            edition: editionId,
-          });
-        } else if (editionId === 'en.sahih') {
+        if (editionId === 'en.sahih') {
           // 143 (1.4.18): ترجمة إنجليزية — نص عادي فقط، موسومة
-          // «ترجمة» لا «تفسير»، بلا أي ميزة من ميزات التفسير.
+          // «ترجمة» لا «تفسير»، بلا أي ميزة من ميزات التفسير،
+          // ولا تختلط بكتب التفسير العربية المختارة.
           const res = await fetchTranslation(surahNum, editionId);
           if (!isCurrent()) return;
           const found =
@@ -176,16 +178,28 @@ export function UnderstandingView({
             edition: editionId,
           });
         } else {
-          const res = await fetchTafsir(surahNum, editionId);
+          // كتاب من مكتبة التفسير: جلب آية من الكتاب المختار
+          // حصراً — الفشل خطأ يسمّي الكتاب، بلا تبديل صامت.
+          const book = resolveTafsirBook(Number(editionId));
+          const res = await fetchTafsirByAyah(book.id, surahNum, ayahNum);
           if (!isCurrent()) return;
-          const found =
-            res.data.number === surahNum
-              ? res.data.ayahs.find((a) => a.numberInSurah === ayahNum)
-              : undefined;
+          // تحقق هوية (الجولة ٤، 2-8): نص لآية أخرى أو كتاب
+          // آخر لا يُوسم باسم المطلوب.
+          if (
+            res.data.surah !== surahNum ||
+            res.data.ayah !== ayahNum ||
+            res.data.bookId !== book.id
+          ) {
+            setTafsirContent(null);
+            setTafsirError(
+              `تعذر تحميل ${book.name}. تحقق من الاتصال بالإنترنت.`
+            );
+            return;
+          }
           setTafsirContent({
-            text: found?.text || '',
-            isHtml: false,
-            editionName: res.data.editionName || 'التفسير',
+            text: res.data.text,
+            isHtml: true,
+            editionName: book.name,
             surah: surahNum,
             ayah: ayahNum,
             edition: editionId,
@@ -199,7 +213,7 @@ export function UnderstandingView({
             err,
             editionId === 'en.sahih'
               ? 'تعذّر تحميل الترجمة. تحقق من الاتصال بالإنترنت.'
-              : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+              : `تعذر تحميل ${resolveTafsirBook(Number(editionId)).name}. تحقق من الاتصال بالإنترنت.`
           )
         );
       } finally {
@@ -280,14 +294,15 @@ export function UnderstandingView({
   }, [displayedTafsir]);
 
   const isLongText = (displayedTafsir?.text?.length ?? 0) > 1000;
-  const currentEditionDef =
-    TRANSLATION_EDITIONS.find((e) => e.id === tafsirEdition) ??
-    TAFSIR_EDITIONS.find((e) => e.id === tafsirEdition);
   const isTranslationEdition = tafsirEdition === 'en.sahih';
-  const currentEditionLabel =
-    currentEditionDef?.label ??
-    displayedTafsir?.editionName ??
-    (isTranslationEdition ? 'الترجمة' : 'التفسير');
+  // اسم الكتاب المختار ظاهر دائماً في رأس البطاقة حتى يعرف
+  // المستخدم ما يقرأ — من تعريف الكتاب لا من اسم المصدر.
+  const currentBook = isTranslationEdition
+    ? null
+    : resolveTafsirBook(Number(tafsirEdition));
+  const currentEditionLabel = isTranslationEdition
+    ? (TRANSLATION_EDITIONS[0]?.label ?? 'ترجمة صحيح الدولية (إنجليزية)')
+    : (currentBook?.name ?? 'التفسير');
   // اسم صوت عينة الآية كما يختاره playAyahSample (القارئ الافتراضي
   // من الإعدادات، أو الصوت الاحتياطي إن لم تتوفر عينات له).
   const sampleReciterName = useMemo(() => {
@@ -478,13 +493,21 @@ export function UnderstandingView({
               <select
                 aria-label="اختيار التفسير أو الترجمة"
                 value={tafsirEdition}
-                onChange={(e) => setTafsirEdition(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setTafsirEdition(next);
+                  // اختيار كتاب يُفعَّل فوراً ويُحفظ في الإعدادات؛
+                  // الترجمة عرض مؤقت لا يغيّر الكتاب المختار.
+                  if (next !== 'en.sahih') {
+                    onSelectTafsirBook?.(resolveTafsirBook(Number(next)).id);
+                  }
+                }}
                 className="min-h-[44px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
               >
-                <optgroup label="التفسير">
-                  {TAFSIR_EDITIONS.map((ed) => (
-                    <option key={ed.id} value={ed.id}>
-                      {ed.label}
+                <optgroup label="كتاب التفسير">
+                  {TAFSIR_BOOKS.map((book) => (
+                    <option key={book.id} value={String(book.id)}>
+                      {book.name}
                     </option>
                   ))}
                 </optgroup>
@@ -523,7 +546,7 @@ export function UnderstandingView({
               <p className="text-sm text-neutral-500 dark:text-neutral-400 py-4 text-center">
                 {isTranslationEdition
                   ? 'لا يتوفر نص ترجمة لهذه الآية.'
-                  : 'لا يتوفر نص تفسير لهذه الآية.'}
+                  : `لا يتوفر نص تفسير لهذه الآية في ${currentBook?.name ?? 'الكتاب المختار'}.`}
               </p>
             ) : (
               <div>

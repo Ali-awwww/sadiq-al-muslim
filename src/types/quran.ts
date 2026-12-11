@@ -141,4 +141,8 @@ export interface AppSettings {
   autoScrollSpeed?: number;
   /** عرض صفحتين متجاورتين في الوضع الأفقي (183) — افتراضياً مغلق. */
   spreadEnabled?: boolean;
+  /** كتاب التفسير المختار من المكتبة (معرّف Quran.com: 14 ابن
+   * كثير، 16 الميسر، 91 السعدي) — غيابه يعني الافتراضي 14،
+   * فيبقى إعداد/نسخة قديمة صالحة كما هي. */
+  tafsirBookId?: number;
 }

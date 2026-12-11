@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 26,
   defaultReciterId: 112,
   tajweedEnabled: false,
+  tafsirBookId: 14,
 };
 
 const DEFAULT_KHATMA: KhatmaState = {
@@ -74,7 +75,8 @@ function isValidSettings(v: unknown): boolean {
     isOptionalBoolean(v.keepAwake) &&
     isOptionalBoolean(v.autoScrollEnabled) &&
     isOptionalFiniteNumber(v.autoScrollSpeed) &&
-    isOptionalBoolean(v.spreadEnabled)
+    isOptionalBoolean(v.spreadEnabled) &&
+    isOptionalFiniteNumber(v.tafsirBookId)
   );
 }
 
@@ -616,6 +618,7 @@ function AppShell() {
           isDark={isDark}
           onToggleDark={handleToggleDarkQuick}
           tajweedEnabled={settings.tajweedEnabled}
+          tafsirBookId={settings.tafsirBookId}
           keepAwake={settings.keepAwake ?? false}
           autoScrollEnabled={settings.autoScrollEnabled ?? false}
           autoScrollSpeed={settings.autoScrollSpeed ?? 2}
@@ -648,6 +651,10 @@ function AppShell() {
           initialAyah={tafsirTarget.ayah}
           isDark={isDark}
           tajweedEnabled={settings.tajweedEnabled}
+          tafsirBookId={settings.tafsirBookId}
+          onSelectTafsirBook={(id) =>
+            setSettings((prev) => ({ ...prev, tafsirBookId: id }))
+          }
         />
       )}
 

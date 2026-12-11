@@ -201,14 +201,48 @@ function isValidReciterList(value: unknown): value is Reciter[] {
   );
 }
 
-export const TAFSIR_EDITIONS = [
-  { id: '14', label: 'تفسير ابن كثير (Quran.com)', source: 'qurancom' },
-  { id: 'ar.muyassar', label: 'التفسير الميسر', source: 'alquran' },
-  { id: 'ar.qurtubi', label: 'تفسير القرطبي', source: 'alquran' },
-  { id: 'ar.jalalayn', label: 'تفسير الجلالين', source: 'alquran' },
-  { id: 'ar.baghawi', label: 'تفسير البغوي', source: 'alquran' },
-  { id: 'ar.waseet', label: 'التفسير الوسيط', source: 'alquran' },
+/**
+ * مكتبة التفسير القابلة للاختيار (أمر علي 2026-12-11): ثلاثة
+ * كتب عربية من مصدر واحد Quran.com API v4 — ابن كثير 14،
+ * التفسير الميسر 16، تفسير السعدي 91. تحققنا حياً 2026-12-11
+ * أن الثلاثة ترد بالشكل نفسه (tafsir.resource_id + text HTML)
+ * من `GET /tafsirs/<id>/by_ayah/<surah>:<ayah>`.
+ *
+ * الاسم المعروض من تعريفنا لا من resource_name: المصدر يسمّي
+ * الميسر «المیسر» بياء فارسية والسعدي «Arabic Saddi Tafseer»
+ * بالإنجليزية — المستخدم يرى اسم الكتاب العربي الصحيح دائماً.
+ */
+export interface TafsirBook {
+  /** معرّف المصدر في Quran.com API v4. */
+  id: number;
+  name: string;
+  author: string;
+  source: string;
+}
+
+export const TAFSIR_BOOKS: readonly TafsirBook[] = [
+  { id: 14, name: 'تفسير ابن كثير', author: 'الحافظ ابن كثير', source: 'Quran.com' },
+  {
+    id: 16,
+    name: 'التفسير الميسر',
+    author: 'نخبة من العلماء بإشراف مجمع الملك فهد لطباعة المصحف الشريف',
+    source: 'Quran.com',
+  },
+  {
+    id: 91,
+    name: 'تفسير السعدي',
+    author: 'عبد الرحمن بن ناصر السعدي',
+    source: 'Quran.com',
+  },
 ] as const;
+
+export const DEFAULT_TAFSIR_BOOK_ID = 14;
+
+/** الكتاب لمعرّف محفوظ — مجهول/غائب يرجع لابن كثير الافتراضي،
+ * والواجهة تعرض الكتاب المحلول نفسه فلا ادعاء كاذب. */
+export function resolveTafsirBook(id: number | undefined | null): TafsirBook {
+  return TAFSIR_BOOKS.find((b) => b.id === id) ?? TAFSIR_BOOKS[0];
+}
 
 /**
  * ترجمات إنجليزية كخيارات عرض (143، 1.4.18) — ليست تفاسير.
@@ -222,21 +256,35 @@ export const TRANSLATION_EDITIONS = [
 
 export interface QuranComTafsirAyahResult {
   text: string;
+  /** اسم الكتاب من تعريفنا (TAFSIR_BOOKS) لا resource_name. */
   resourceName: string;
   /** هوية الآية التي جُلب لها النص (الجولة ٤، 2-8) — تُختم في
    * الكاش ويتحقق منها العارض قبل العرض، كما في فرعي
    * الترجمة/التفسير. إدخالات كاش قديمة بلا ختم تُعاد جلبها. */
   surah: number;
   ayah: number;
+  /** كتاب التفسير الذي جُلب منه النص — ختم هوية ثانٍ: نص كتاب
+   * لا يُعرض تحت اسم كتاب آخر. إدخالات كاش ابن كثير القديمة
+   * بلا هذا الحقل تُعامل كتابَ 14 (هي منه فعلاً) وتبقى صالحة. */
+  bookId: number;
 }
 
-export async function fetchIbnKathirByAyah(
+/**
+ * يجلب تفسير آية من كتاب مختار في مكتبة التفسير. لكل كتاب
+ * مفتاح كاش مستقل (مفتاح ابن كثير القديم نفسه فيبقى كاشه
+ * صالحاً)، والتحقق من هوية الرد (verse_key وresource_id)
+ * يطابق الكتاب والآية المطلوبين. الفشل أو غياب النص خطأ
+ * عربي يسمّي الكتاب — لا تبديل صامت لكتاب آخر أبداً.
+ */
+export async function fetchTafsirByAyah(
+  bookId: number,
   surahNumber: number,
   ayahNumber: number
 ): Promise<FetchResult<QuranComTafsirAyahResult>> {
+  const book = resolveTafsirBook(bookId);
   const safeSurah = Math.max(1, Math.min(114, surahNumber));
   const safeAyah = Math.max(1, ayahNumber);
-  const cacheKey = `tafsir_qurancom_14_${safeSurah}_${safeAyah}`;
+  const cacheKey = `tafsir_qurancom_${book.id}_${safeSurah}_${safeAyah}`;
 
   const cached = await idbGet<QuranComTafsirAyahResult>(cacheKey);
   if (
@@ -247,14 +295,21 @@ export async function fetchIbnKathirByAyah(
     // تحقق هوية (2-8): إدخال لآية أخرى (أو قديم بلا ختم) لا
     // يُعرض تحت عنوان الآية المطلوبة — يُعاد الجلب ويُكتب فوقه.
     cached.surah === safeSurah &&
-    cached.ayah === safeAyah
+    cached.ayah === safeAyah &&
+    // ختم الكتاب: إدخال قديم بلا bookId هو ابن كثير حصراً.
+    (cached.bookId ?? DEFAULT_TAFSIR_BOOK_ID) === book.id
   ) {
-    return { data: cached, fromCache: true };
+    return {
+      data: { ...cached, resourceName: book.name, bookId: book.id },
+      fromCache: true,
+    };
   }
 
-  const res = await fetchWithTimeout(`${QURAN_COM_TAFSIR_BASE}/14/by_ayah/${safeSurah}:${safeAyah}`);
+  const res = await fetchWithTimeout(
+    `${QURAN_COM_TAFSIR_BASE}/${book.id}/by_ayah/${safeSurah}:${safeAyah}`
+  );
   if (!res.ok) {
-    throw new Error(`تعذر تحميل تفسير ابن كثير (${res.status})`);
+    throw new Error(`تعذر تحميل ${book.name} (${res.status})`);
   }
   const json = (await res.json()) as {
     tafsir?: {
@@ -266,33 +321,43 @@ export async function fetchIbnKathirByAyah(
   };
 
   if (!json?.tafsir?.text) {
-    throw new Error('لا يتوفر نص تفسير لهذه الآية');
+    throw new Error(`لا يتوفر نص تفسير لهذه الآية في ${book.name}`);
   }
   // تحقق هوية الرد (2-8): إن حمل الرد verse_key أو resource_id
-  // وجب أن يطابقا الطلب (سورة:آية، تفسير 14) — رد لآية أو
-  // تفسير آخر لا يُختم باسم المطلوبة ولا يُعرض.
+  // وجب أن يطابقا الطلب (سورة:آية، الكتاب المختار) — رد لآية
+  // أو كتاب آخر لا يُختم باسم المطلوب ولا يُعرض.
   if (
     json.tafsir.verse_key !== undefined &&
     json.tafsir.verse_key !== `${safeSurah}:${safeAyah}`
   ) {
-    throw new Error('لا يتوفر نص تفسير لهذه الآية');
+    throw new Error(`لا يتوفر نص تفسير لهذه الآية في ${book.name}`);
   }
   if (
     json.tafsir.resource_id !== undefined &&
-    json.tafsir.resource_id !== 14
+    json.tafsir.resource_id !== book.id
   ) {
-    throw new Error('لا يتوفر نص تفسير لهذه الآية');
+    throw new Error(`لا يتوفر نص تفسير لهذه الآية في ${book.name}`);
   }
 
   const result: QuranComTafsirAyahResult = {
     text: json.tafsir.text,
-    resourceName: json.tafsir.resource_name || 'ابن كثير',
+    resourceName: book.name,
     surah: safeSurah,
     ayah: safeAyah,
+    bookId: book.id,
   };
 
   await idbSet(cacheKey, result);
   return { data: result, fromCache: false };
+}
+
+/** ابن كثير تحديداً — غلاف رفيع فوق fetchTafsirByAyah يبقي
+ * واجهة الاستدعاء والاختبارات القائمة كما هي. */
+export async function fetchIbnKathirByAyah(
+  surahNumber: number,
+  ayahNumber: number
+): Promise<FetchResult<QuranComTafsirAyahResult>> {
+  return fetchTafsirByAyah(DEFAULT_TAFSIR_BOOK_ID, surahNumber, ayahNumber);
 }
 
 export async function fetchQuranMeta(): Promise<FetchResult<QuranMeta>> {
@@ -348,49 +413,11 @@ export async function fetchSurahUthmani(surahNumber: number): Promise<FetchResul
   return { data: json.data, fromCache: false };
 }
 
-export async function fetchTafsir(
-  surahNumber: number,
-  editionId = 'ar.muyassar'
-): Promise<FetchResult<SurahData & { editionName?: string }>> {
-  const safeSurah = Math.max(1, Math.min(114, surahNumber));
-  const cacheKey = `tafsir_${editionId}_${safeSurah}_v2`;
-  const cached = await idbGet<SurahData & { editionName?: string }>(cacheKey);
-  if (isValidSurahData(cached, safeSurah)) {
-    return { data: cached, fromCache: true };
-  }
-
-  const requestEdition = async (ed: string) => {
-    const json = await fetchJson<{
-      code: number;
-      data: SurahData & { edition?: { identifier: string; name: string; type: string } };
-    }>(`${ALQURAN_BASE}/surah/${safeSurah}/${ed}`);
-    return json?.data;
-  };
-
-  let data = await requestEdition(editionId);
-
-  if (!isValidSurahData(data, safeSurah) || data?.edition?.type !== 'tafsir') {
-    data = await requestEdition('ar.muyassar');
-  }
-
-  if (!isValidSurahData(data, safeSurah)) {
-    throw new Error(`تعذر تحميل التفسير للسورة ${safeSurah}`);
-  }
-
-  const result: SurahData & { editionName?: string } = {
-    ...data,
-    editionName: data.edition?.name ?? 'التفسير الميسر',
-  };
-
-  await idbSet(cacheKey, result);
-  return { data: result, fromCache: false };
-}
-
 /**
  * يجلب ترجمة إنجليزية لسورة كاملة (143، 1.4.18) — عرض نص عادي
  * فقط، بلا ميزات التفسير. يرفض أي إصدار ليس نوعه 'translation'
- * (فلا يُعرض تفسيرٌ أبداً على أنه ترجمة)، ولا يرجع إلى الميسر
- * كما يفعل fetchTafsir — الترجمة إما صحيحة أو خطأ واضح.
+ * (فلا يُعرض تفسيرٌ أبداً على أنه ترجمة)، ولا تبديل صامت
+ * لغيرها — الترجمة إما صحيحة أو خطأ واضح.
  */
 export async function fetchTranslation(
   surahNumber: number,

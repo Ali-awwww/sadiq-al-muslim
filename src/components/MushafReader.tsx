@@ -91,6 +91,9 @@ interface MushafReaderProps {
   onToggleDark: () => void;
   /** تلوين التجويد من الإعدادات (156) — يُمرَّر إلى الوضع النصي. */
   tajweedEnabled?: boolean;
+  /** كتاب التفسير المختار من الإعدادات — يُمرَّر إلى ورقة
+   * تفسير الوضع النصي فيُعرض الكتاب نفسه في كل موضع. */
+  tafsirBookId?: number;
   /** إبقاء الشاشة مضيئة أثناء القراءة (177، Wake Lock). */
   keepAwake?: boolean;
   /** تمرير تلقائي صامت في الوضع النصي (177) — من الإعدادات. */
@@ -127,6 +130,7 @@ export function MushafReader({
   isDark,
   onToggleDark,
   tajweedEnabled = false,
+  tafsirBookId,
   keepAwake = false,
   autoScrollEnabled = false,
   autoScrollSpeed = 2,
@@ -1361,6 +1365,7 @@ export function MushafReader({
           textSizePercent={effectiveZoom}
           baseFontSizePx={fontSize}
           tajweedEnabled={tajweedEnabled}
+          tafsirBookId={tafsirBookId}
           isDark={isDark}
           autoScrollEnabled={autoScrollEnabled}
           autoScrollSpeed={autoScrollSpeed}

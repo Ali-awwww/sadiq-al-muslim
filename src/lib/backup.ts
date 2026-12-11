@@ -212,6 +212,15 @@ function validateSettingsValue(value: unknown): void {
       throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي حجم خط غير صالح');
     }
   }
+  // كتاب التفسير المختار: عدد صحيح إن وُجد — المعرّف المجهول
+  // (نسخة من إصدار أحدث مثلاً) لا يُفشل الاستيراد كله، بل
+  // يحلّه resolveTafsirBook للافتراضي وتعرض الواجهة المحلول.
+  if (rec.tafsirBookId !== undefined) {
+    const b = rec.tafsirBookId;
+    if (typeof b !== 'number' || !Number.isInteger(b) || b < 1) {
+      throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي كتاب تفسير غير صالح');
+    }
+  }
 }
 
 /**

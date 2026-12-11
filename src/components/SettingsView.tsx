@@ -6,6 +6,8 @@ import {
   DEFAULT_AYAH_SAMPLE_FALLBACK,
   ALQURAN_BASE,
   MP3QURAN_RECITERS_URL,
+  resolveTafsirBook,
+  TAFSIR_BOOKS,
 } from '../lib/api';
 import { toArabicDigits, userErrorMessage } from '../lib/arabic';
 import {
@@ -345,6 +347,59 @@ export function SettingsView({
             {settings.tajweedEnabled && <Check className="h-3.5 w-3.5" />}
           </span>
         </button>
+      </section>
+
+      {/* مكتبة التفسير: كتاب واحد مختار يُفعَّل فوراً في كل
+          موضع يعرض تفسيراً ويُحفظ على الجهاز (أمر علي 2026-12-11) */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-bold text-black dark:text-white">
+            كتاب التفسير
+          </h2>
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            الكتاب المختار هو المعروض في تبويب التفسير وورقة تفسير
+            الآية، ويُحفظ اختيارك على الجهاز.
+          </p>
+        </div>
+
+        <div className="space-y-2" role="group" aria-label="اختيار كتاب التفسير">
+          {TAFSIR_BOOKS.map((book) => {
+            const selected =
+              resolveTafsirBook(settings.tafsirBookId).id === book.id;
+            return (
+              <button
+                key={book.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    tafsirBookId: book.id,
+                  }))
+                }
+                className="flex w-full min-h-[48px] items-center justify-between gap-3 rounded-xl border border-neutral-200 px-4 py-3 text-start dark:border-neutral-800"
+              >
+                <span>
+                  <span className="block text-sm font-semibold text-black dark:text-white">
+                    {book.name}
+                  </span>
+                  <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                    {book.author} · المصدر: {book.source}
+                  </span>
+                </span>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                    selected
+                      ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-neutral-300 dark:border-neutral-700'
+                  }`}
+                >
+                  {selected && <Check className="h-3.5 w-3.5" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {/* القراءة: إبقاء الشاشة مضيئة + تمرير تلقائي + صفحتان (177/183) */}
@@ -713,22 +768,22 @@ export function SettingsView({
           </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              تفسير ابن كثير الافتراضي — Quran.com
+              كتب التفسير (ابن كثير، الميسر، السعدي) — Quran.com
             </span>
             <a
-              href="https://api.quran.com/api/v4/tafsirs/14"
+              href="https://api.quran.com/api/v4/tafsirs"
               target="_blank"
               rel="noreferrer"
               dir="ltr"
               className="inline-flex min-h-[40px] items-center gap-1 py-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
             >
-              <span>https://api.quran.com/api/v4/tafsirs/14</span>
+              <span>https://api.quran.com/api/v4/tafsirs</span>
               <ExternalLink className="h-3 w-3 shrink-0" />
             </a>
           </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              النص العثماني والتفاسير الأخرى والبحث — AlQuran Cloud
+              النص العثماني والترجمة الإنجليزية والبحث — AlQuran Cloud
             </span>
             <a
               href={ALQURAN_BASE}

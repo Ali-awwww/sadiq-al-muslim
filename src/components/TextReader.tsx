@@ -1,6 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Loader2, RotateCcw, X } from 'lucide-react';
-import { fetchIbnKathirByAyah, fetchSurahUthmani } from '../lib/api';
+import {
+  fetchSurahUthmani,
+  fetchTafsirByAyah,
+  resolveTafsirBook,
+} from '../lib/api';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
 import { shareAyahAsImage } from '../lib/shareImage';
 import { useDialogFocus } from '../hooks/useDialogFocus';
@@ -34,6 +38,9 @@ interface TextReaderProps {
   baseFontSizePx?: number;
   /** تلوين التجويد من الإعدادات (156) — يمرّر من App عبر MushafReader. */
   tajweedEnabled?: boolean;
+  /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
+   * ورقة التفسير تعرض الكتاب نفسه المختار في كل موضع. */
+  tafsirBookId?: number;
   isDark?: boolean;
   /** تمرير تلقائي صامت بلا صوت (177) — من الإعدادات. */
   autoScrollEnabled?: boolean;
@@ -100,6 +107,7 @@ export function TextReader({
   textSizePercent,
   baseFontSizePx = 30,
   tajweedEnabled = false,
+  tafsirBookId,
   isDark = false,
   autoScrollEnabled = false,
   autoScrollSpeed = 2,
@@ -115,7 +123,8 @@ export function TextReader({
   const [error, setError] = useState<string | null>(null);
   const [selectedGlobal, setSelectedGlobal] = useState<number | null>(null);
   const [visibleInfo, setVisibleInfo] = useState<VisibleInfo | null>(null);
-  // Ibn Kathir tafsir for the selected ayah (bottom sheet).
+  // Tafsir (the book chosen in Settings) for the selected ayah (bottom sheet).
+  const tafsirBook = resolveTafsirBook(tafsirBookId);
   const [tafsirHtml, setTafsirHtml] = useState<string | null>(null);
   const [tafsirLoading, setTafsirLoading] = useState(false);
   const [tafsirError, setTafsirError] = useState<string | null>(null);
@@ -195,16 +204,20 @@ export function TextReader({
       setTafsirLoading(true);
       setTafsirError(null);
       setTafsirHtml(null);
-      void fetchIbnKathirByAyah(surahNumber, ayahNumberInSurah)
+      void fetchTafsirByAyah(tafsirBook.id, surahNumber, ayahNumberInSurah)
         .then((res) => {
           if (cancelled) return;
           // تحقق هوية (الجولة ٤، 2-8): تفسير آية أخرى لا
-          // يُعرض تحت عنوان الآية المختارة.
+          // يُعرض تحت عنوان الآية المختارة، ولا نص كتاب آخر
+          // تحت اسم الكتاب المختار.
           if (
             res.data.surah !== surahNumber ||
-            res.data.ayah !== ayahNumberInSurah
+            res.data.ayah !== ayahNumberInSurah ||
+            res.data.bookId !== tafsirBook.id
           ) {
-            setTafsirError('تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.');
+            setTafsirError(
+              `تعذر تحميل ${tafsirBook.name}. تحقق من الاتصال بالإنترنت.`
+            );
             return;
           }
           setTafsirHtml(sanitizeTafsirHtml(res.data.text));
@@ -214,7 +227,7 @@ export function TextReader({
             setTafsirError(
               userErrorMessage(
                 err,
-                'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+                `تعذر تحميل ${tafsirBook.name}. تحقق من الاتصال بالإنترنت.`
               )
             );
           }
@@ -228,7 +241,9 @@ export function TextReader({
       tafsirCancelRef.current = cancel;
       return cancel;
     },
-    [surahNumber]
+    // تبديل كتاب التفسير والورقة مفتوحة يعيد الجلب من الكتاب
+    // الجديد (أثر الآية المختارة يعتمد هذه الدالة).
+    [surahNumber, tafsirBook]
   );
 
   // إلغاء طلب التفسير عند فك التركيب أيضاً (قد يكون آخر طلب من
@@ -699,9 +714,10 @@ export function TextReader({
         ) : null}
       </div>
 
-      {/* Tafsir bottom sheet: tapping an ayah shows its text + Ibn Kathir tafsir.
-          It sits above the scroll area (a sibling, not a child), so taps inside
-          it never reach the container's empty-space handler. */}
+      {/* Tafsir bottom sheet: tapping an ayah shows its text + the
+          tafsir book chosen in Settings. It sits above the scroll
+          area (a sibling, not a child), so taps inside it never
+          reach the container's empty-space handler. */}
       {selectedAyah && (
         <div
           ref={tafsirSheetRef}
@@ -722,11 +738,11 @@ export function TextReader({
           </div>
           <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-1">
             <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-              تفسير ابن كثير · الآية{' '}
+              {tafsirBook.name} · الآية{' '}
               {toArabicDigits(selectedAyah.numberInSurah)}
               <span className="block text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                هذا الموضع ثابت على تفسير ابن كثير؛ طبعات وترجمة أخرى
-                في تبويب التفسير.
+                كتاب التفسير المختار من الإعدادات — بدّله من
+                الإعدادات أو من تبويب التفسير.
               </span>
             </div>
             <div className="flex items-center gap-1.5">
