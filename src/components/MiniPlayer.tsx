@@ -1,6 +1,6 @@
 import { Gauge, ListMusic, Loader2, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, Timer, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { useAudio } from '../context/AudioContext';
+import { useAudio, useAudioTime } from '../context/AudioContext';
 import {
   PLAYBACK_SPEEDS,
   REPEAT_COUNT_OPTIONS,
@@ -11,13 +11,112 @@ import {
   isInfiniteRepeat,
   isRepeatDataReady,
 } from '../lib/audioPlayback';
-import { ayahsLabel, formatAudioTime, minutesLabel, secondsLabel, timesLabel, toArabicDigits } from '../lib/arabic';
+import { ayahsLabel, countLabel, formatAudioTime, minutesLabel, secondsLabel, timesLabel, toArabicDigits } from '../lib/arabic';
 
 type PanelKind = 'speed' | 'sleep' | 'repeat' | null;
 
 /** سرعة بأرقام عربية وفاصلة عشرية عربية: «٠٫٥×». */
 const formatSpeed = (speed: number): string =>
   `${toArabicDigits(String(speed).replace('.', '٫'))}×`;
+
+
+/** زمن مقروء بالكلمات لقارئ الشاشة (الجولة ٤، 4-4). */
+const spokenAudioTime = (seconds: number): string => {
+  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const parts: string[] = [];
+  if (h > 0) parts.push(countLabel(h, 'ساعة واحدة', 'ساعتان', 'ساعات', 'ساعة'));
+  if (m > 0) parts.push(minutesLabel(m));
+  if (sec > 0 || parts.length === 0) parts.push(secondsLabel(sec));
+  return parts.join(' و');
+};
+
+/**
+ * شريط التقدم وحده يستهلك سياق الزمن (3-1): يتحدث عدة مرات في
+ * الثانية دون إعادة رندر بقية المشغّل أو أي تبويب.
+ */
+function PlayerProgress({
+  duration,
+  seek,
+}: {
+  duration: number;
+  seek: (time: number) => void;
+}) {
+  const { currentTime } = useAudioTime();
+  const progressPct =
+    duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  return (
+    <div className="mb-1.5 flex items-center gap-2">
+      <span className="w-10 shrink-0 text-left text-[0.625rem] tabular-nums text-neutral-500 dark:text-neutral-400">
+        {formatAudioTime(currentTime)}
+      </span>
+      <input
+        type="range"
+        aria-label="شريط تقدم التلاوة"
+        aria-valuetext={
+          duration > 0
+            ? `الموضع ${spokenAudioTime(currentTime)} من ${spokenAudioTime(duration)}`
+            : `الموضع ${spokenAudioTime(currentTime)}، والمدة غير معروفة بعد`
+        }
+        min={0}
+        max={duration || 100}
+        step={1}
+        value={duration > 0 ? currentTime : 0}
+        onChange={(e) => seek(Number(e.target.value))}
+        disabled={!duration}
+        className="sadiq-progress h-6 min-h-[24px] min-w-0 flex-1 cursor-pointer"
+        style={{ '--sadiq-progress': `${progressPct}%` } as CSSProperties}
+      />
+      <span className="w-14 shrink-0 text-right text-[0.625rem] tabular-nums text-neutral-500 dark:text-neutral-400">
+        {duration > 0 ? formatAudioTime(duration) : 'غير معروف'}
+      </span>
+    </div>
+  );
+}
+
+/** المتبقي من مؤقت النوم — مستهلك زمن صغير معزول (3-1). */
+function SleepRemainingText() {
+  const { sleepTimerRemainingMs } = useAudioTime();
+  return <>{formatSleepRemaining(sleepTimerRemainingMs)}</>;
+}
+
+
+/**
+ * رقائق مدد مؤقت النوم: تظليل المدة المختارة يحتاج المتبقي
+ * (سياق الزمن) — معزولة حتى لا يعيد جسم المشغّل الرندر كل ثانية.
+ */
+function SleepMinuteChips({
+  sleepActive,
+  chip,
+  onPick,
+}: {
+  sleepActive: boolean;
+  chip: (active: boolean) => string;
+  onPick: (minutes: number) => void;
+}) {
+  const { sleepTimerRemainingMs } = useAudioTime();
+  return (
+    <>
+      {SLEEP_TIMER_OPTIONS_MINUTES.map((minutes) => {
+        const selected =
+          sleepActive && Math.round(sleepTimerRemainingMs / 60000) === minutes;
+        return (
+          <button
+            key={minutes}
+            type="button"
+            onClick={() => onPick(minutes)}
+            aria-pressed={selected}
+            className={chip(selected)}
+          >
+            {minutesLabel(minutes)}
+          </button>
+        );
+      })}
+    </>
+  );
+}
 
 export function MiniPlayer() {
   const {
@@ -29,7 +128,6 @@ export function MiniPlayer() {
     isStalled,
     error,
     playbackHint,
-    currentTime,
     duration,
     activeSurahNumber,
     activeAyahInSurah,
@@ -42,7 +140,6 @@ export function MiniPlayer() {
     playbackSpeed,
     setPlaybackSpeed,
     sleepTimerEndsAt,
-    sleepTimerRemainingMs,
     setSleepTimer,
     sleepEndOfSurah,
     setSleepEndOfSurah,
@@ -89,11 +186,41 @@ export function MiniPlayer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPanel]);
 
+  // ارتفاع المشغّل الفعلي (الجولة ٤، 3-7): يُنشر في متغير CSS
+  // مشترك --sadiq-player-height فترتبط به حشوة المحتوى وبطاقة
+  // التحديث وورقة التفسير بدل إزاحات ثابتة لارتفاع متغير
+  // (سطور حالة ملتفة، لوحات مفتوحة، خط كبير). صفر عند غياب مسار.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const hasTrack = activeTrack !== null;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!hasTrack || !rootRef.current) {
+      root.style.setProperty('--sadiq-player-height', '0px');
+      return;
+    }
+    const el = rootRef.current;
+    const publish = () =>
+      root.style.setProperty('--sadiq-player-height', `${el.offsetHeight}px`);
+    publish();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasTrack]);
+  useEffect(
+    () => () => {
+      document.documentElement.style.setProperty(
+        '--sadiq-player-height',
+        '0px'
+      );
+    },
+    []
+  );
+
   if (!activeTrack) return null;
 
   const hasQueue = queue.length > 1;
   const isSurahTrack = activeTrack.kind === 'surah';
-  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const displayedAyahNumber =
     activeTrack.ayahNumberInSurah ??
     (activeTrack.surahNumber === activeSurahNumber ? activeAyahInSurah : null);
@@ -131,40 +258,18 @@ export function MiniPlayer() {
 
   return (
     <div
+      ref={rootRef}
       role="region"
       aria-label="مشغل التلاوة"
-      className="fixed bottom-15 left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 pb-safe"
+      className="fixed left-0 right-0 z-30 border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 pb-safe"
+      style={{ bottom: 'var(--sadiq-tabbar-height)' }}
     >
-      <div className="mx-auto max-w-4xl px-3 py-2">
-        {/* Progress scrubber */}
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400 w-10 text-left">
-            {formatAudioTime(currentTime)}
-          </span>
-          <input
-            type="range"
-            aria-label="شريط تقدم التلاوة"
-            min={0}
-            max={duration || 100}
-            step={1}
-            value={duration > 0 ? currentTime : 0}
-            onChange={(e) => seek(Number(e.target.value))}
-            disabled={!duration}
-            className="sadiq-progress h-6 min-h-[24px] flex-1 cursor-pointer"
-            style={
-              {
-                '--sadiq-progress': `${progressPct}%`,
-              } as CSSProperties
-            }
-          />
-          <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400 w-14 text-right">
-            {duration > 0 ? formatAudioTime(duration) : 'غير معروف'}
-          </span>
-        </div>
+      <div className="px-safe-inline mx-auto max-w-4xl py-2">
+        <PlayerProgress duration={duration} seek={seek} />
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           {/* Track info */}
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[7rem] flex-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-black dark:text-white truncate">
               <span className="truncate">
                 {activeTrack.surahName}
@@ -173,12 +278,12 @@ export function MiniPlayer() {
                   : ''}
               </span>
               {activeTrack.isSample && (
-                <span className="shrink-0 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
+                <span className="shrink-0 text-[0.625rem] font-medium text-neutral-500 dark:text-neutral-400">
                   (صوت الآية)
                 </span>
               )}
             </div>
-            <p className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+            <p className="truncate text-[0.6875rem] text-neutral-500 dark:text-neutral-400">
               {error ?? playbackHint ?? activeTrack.reciterName}
             </p>
             {/* سطر حالة يلتفّ ولا يُقطع: كل حالة عنصر مستقل،
@@ -190,7 +295,7 @@ export function MiniPlayer() {
                 sleepEndOfSurah ||
                 hasQueue ||
                 (activeTrack.isSample && activeTrack.sampleFallback)) && (
-                <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[0.6875rem] font-medium text-neutral-500 dark:text-neutral-400">
                   {repeatSettings && (
                     <span>
                       تكرار الآية {toArabicDigits(repeatSettings.fromAyah)}
@@ -205,7 +310,7 @@ export function MiniPlayer() {
                   {repeatQueue && <span>تكرار القائمة مفعّل</span>}
                   {sleepActive && (
                     <span>
-                      مؤقت النوم: {formatSleepRemaining(sleepTimerRemainingMs)}
+                      مؤقت النوم: <SleepRemainingText />
                     </span>
                   )}
                   {sleepEndOfSurah && <span>إيقاف عند نهاية السورة</span>}
@@ -225,7 +330,7 @@ export function MiniPlayer() {
             {isStalled && !error && (
               <p
                 role="status"
-                className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                className="mt-0.5 flex items-center gap-1.5 text-[0.6875rem] font-medium text-amber-700 dark:text-amber-400"
               >
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>توقف البث مؤقتاً — جارٍ التحميل…</span>
@@ -237,7 +342,7 @@ export function MiniPlayer() {
             {isSyncLoading && isSurahTrack && !error && (
               <p
                 role="status"
-                className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400"
+                className="mt-0.5 flex items-center gap-1.5 text-[0.6875rem] font-medium text-neutral-500 dark:text-neutral-400"
               >
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>جارٍ تحميل توقيتات الآيات…</span>
@@ -245,8 +350,9 @@ export function MiniPlayer() {
             )}
           </div>
 
-          {/* Controls */}
-          <div className="flex items-center gap-1 shrink-0">
+          {/* Controls: تلتف على الشاشات الضيقة/الخط الكبير بدل
+              الفيض والقصّ (3-5) — لا زر يختفي ولا ينضغط. */}
+          <div className="flex max-w-full flex-wrap items-center justify-end gap-1 [&>button]:shrink-0">
             {hasQueue && (
               <button
                 type="button"
@@ -388,7 +494,7 @@ export function MiniPlayer() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+            <p className="mt-2 text-[0.6875rem] text-neutral-500 dark:text-neutral-400">
               تُحفظ السرعة وتُطبق على كل تلاوة جديدة.
             </p>
           </div>
@@ -398,26 +504,14 @@ export function MiniPlayer() {
           <div className="mt-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-950">
             <p className="mb-2 text-xs font-bold text-black dark:text-white">مؤقت النوم — إيقاف التلاوة بعد مدة</p>
             <div className="flex flex-wrap gap-1.5">
-              {SLEEP_TIMER_OPTIONS_MINUTES.map((minutes) => (
-                <button
-                  key={minutes}
-                  type="button"
-                  onClick={() => {
-                    setSleepTimer(minutes);
-                    setOpenPanel(null);
-                  }}
-                  aria-pressed={
-                    sleepActive &&
-                    Math.round(sleepTimerRemainingMs / 60000) === minutes
-                  }
-                  className={chip(
-                    sleepActive &&
-                      Math.round(sleepTimerRemainingMs / 60000) === minutes
-                  )}
-                >
-                  {minutesLabel(minutes)}
-                </button>
-              ))}
+              <SleepMinuteChips
+                sleepActive={sleepActive}
+                chip={chip}
+                onPick={(minutes) => {
+                  setSleepTimer(minutes);
+                  setOpenPanel(null);
+                }}
+              />
               <button
                 type="button"
                 onClick={() => {
@@ -444,8 +538,8 @@ export function MiniPlayer() {
               )}
             </div>
             {sleepActive && (
-              <p className="mt-2 text-[11px] font-semibold text-black dark:text-white">
-                المؤقت يعمل — {formatSleepRemaining(sleepTimerRemainingMs)}.
+              <p className="mt-2 text-[0.6875rem] font-semibold text-black dark:text-white">
+                المؤقت يعمل — <SleepRemainingText />.
               </p>
             )}
           </div>
@@ -468,7 +562,7 @@ export function MiniPlayer() {
                   onChange={(e) => setRepeatFrom(Number(e.target.value))}
                   aria-label="تكرار من الآية"
                   aria-invalid={repeatRangeAdjusted}
-                  className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
+                  className="min-h-[44px] w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                 />
               </label>
               <label className="flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -482,17 +576,17 @@ export function MiniPlayer() {
                   onChange={(e) => setRepeatTo(Number(e.target.value))}
                   aria-label="تكرار إلى الآية"
                   aria-invalid={repeatRangeAdjusted}
-                  className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
+                  className="min-h-[44px] w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                 />
               </label>
-              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+              <span className="text-[0.6875rem] text-neutral-500 dark:text-neutral-400">
                 {currentSurahAyahCount > 0
                   ? `عدد آيات السورة: ${ayahsLabel(currentSurahAyahCount)}`
                   : ''}
               </span>
             </div>
             {repeatRangeAdjusted && (
-              <p role="status" className="mb-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              <p role="status" className="mb-2 text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">
                 سيُصحَّح النطاق تلقائياً عند البدء: التكرار من الآية{' '}
                 {toArabicDigits(effectiveRepeatFrom)} إلى الآية{' '}
                 {toArabicDigits(effectiveRepeatTo)}.
@@ -536,7 +630,7 @@ export function MiniPlayer() {
             </div>
             {repeatSettings ? (
               <div className="flex flex-wrap items-center gap-2">
-                <p className="flex-1 text-[11px] font-semibold text-black dark:text-white">
+                <p className="flex-1 text-[0.6875rem] font-semibold text-black dark:text-white">
                   يكرر الآن: الآية {toArabicDigits(repeatSettings.fromAyah)}
                   {repeatSettings.toAyah !== repeatSettings.fromAyah
                     ? `–${toArabicDigits(repeatSettings.toAyah)}`
@@ -578,7 +672,7 @@ export function MiniPlayer() {
                   : 'جارٍ تجهيز التكرار…'}
               </button>
             )}
-            <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+            <p className="mt-2 text-[0.6875rem] text-neutral-500 dark:text-neutral-400">
               {repeatCount === REPEAT_INFINITE_COUNT
                 ? 'التكرار المستمر يعمل حتى توقفه يدوياً.'
                 : 'بعد اكتمال العدد يستمر التشغيل طبيعياً إلى الآية التالية.'}

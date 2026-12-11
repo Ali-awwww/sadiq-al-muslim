@@ -122,6 +122,14 @@ export function TextReader({
   // مشاركة آية كصورة من ورقة التفسير (182).
   const [sharingAyah, setSharingAyah] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  // مؤقّت رسالة المشاركة مُدار (الجولة ٤، 3-13): مشاركة ثانية
+  // سريعة لا يمحو مؤقّتُ الأولى رسالتَها مبكراً.
+  const shareFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showShareFeedback = useCallback((msg: string, ms = 3000) => {
+    if (shareFeedbackTimerRef.current) clearTimeout(shareFeedbackTimerRef.current);
+    setShareFeedback(msg);
+    shareFeedbackTimerRef.current = setTimeout(() => setShareFeedback(null), ms);
+  }, []);
   // التمرير التلقائي الصامت (177): يتوقف بلمس المستخدم حتى يستأنفه.
   const [autoScrollPaused, setAutoScrollPaused] = useState(false);
 
@@ -189,7 +197,17 @@ export function TextReader({
       setTafsirHtml(null);
       void fetchIbnKathirByAyah(surahNumber, ayahNumberInSurah)
         .then((res) => {
-          if (!cancelled) setTafsirHtml(sanitizeTafsirHtml(res.data.text));
+          if (cancelled) return;
+          // تحقق هوية (الجولة ٤، 2-8): تفسير آية أخرى لا
+          // يُعرض تحت عنوان الآية المختارة.
+          if (
+            res.data.surah !== surahNumber ||
+            res.data.ayah !== ayahNumberInSurah
+          ) {
+            setTafsirError('تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.');
+            return;
+          }
+          setTafsirHtml(sanitizeTafsirHtml(res.data.text));
         })
         .catch((err: unknown) => {
           if (!cancelled) {
@@ -323,21 +341,25 @@ export function TextReader({
     setSharingAyah(true);
     setShareFeedback(null);
     try {
-      await shareAyahAsImage({
+      const shareResult = await shareAyahAsImage({
         ayahText: getDisplayText(selectedAyah),
         surahName,
         ayahNumber: selectedAyah.numberInSurah,
         darkMode: isDark,
       });
-      // shareAyahAsImage يشارك عبر نافذة النظام إن توفرت، وإلا
-      // ينزّل الصورة على الجهاز — فالرسالة تذكر النتيجتين بصدق.
-      setShareFeedback(
-        'جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت، وإلا نُزّلت إلى جهازك.'
+      // الرسالة بحسب النتيجة الفعلية (الجولة ٤، 3-2): لا ادعاء
+      // تنزيل لم يحدث، والإلغاء لا يظهر نجاحاً.
+      showShareFeedback(
+        shareResult === 'shared'
+          ? 'فُتحت نافذة مشاركة صورة الآية.'
+          : shareResult === 'downloaded'
+            ? 'نُزّلت صورة الآية إلى جهازك.'
+            : 'أُلغيت مشاركة صورة الآية — لم يُنزَّل شيء.'
       );
-      setTimeout(() => setShareFeedback(null), 3000);
+      
     } catch {
-      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
-      setTimeout(() => setShareFeedback(null), 3000);
+      showShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
+      
     } finally {
       setSharingAyah(false);
     }
@@ -381,6 +403,75 @@ export function TextReader({
     els.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
   }, [surahData]);
+
+
+  // مرساة موضع القراءة عند تغيير الحجم (الجولة ٤، 3-15):
+  // scrollTop بالبكسل يبقى بينما يتغير عرض الأسطر وارتفاعها عند
+  // التدوير/تغيير الحجم/تكبير الخط، فيقفز موضع القراءة بعيداً
+  // عن الآية المقروءة. الآية المرئية في الشريط الأوسط (visibleInfo)
+  // هي المرساة: بعد استقرار الحجم الجديد تُعاد إلى الشريط نفسه.
+  const visibleInfoRef = useRef<VisibleInfo | null>(null);
+  visibleInfoRef.current = visibleInfo;
+  const anchorRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const restoreReadingAnchor = useCallback(() => {
+    const global = visibleInfoRef.current?.global;
+    if (global == null) return;
+    const el = ayahElsRef.current.get(global);
+    el?.scrollIntoView?.({ behavior: 'auto', block: 'center' });
+  }, []);
+  const scheduleAnchorRestore = useCallback(() => {
+    if (anchorRestoreTimerRef.current) {
+      clearTimeout(anchorRestoreTimerRef.current);
+    }
+    anchorRestoreTimerRef.current = setTimeout(() => {
+      anchorRestoreTimerRef.current = null;
+      restoreReadingAnchor();
+    }, 120);
+  }, [restoreReadingAnchor]);
+
+  // تغيير حجم الحاوية (تدوير/نافذة): استعادة بعد الاستقرار.
+  // أول قياس يُسجَّل فقط — لا استعادة عند التركيب/تحميل السورة.
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    let prevSize: { width: number; height: number } | null = null;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const size = { width: rect.width, height: rect.height };
+      if (
+        prevSize &&
+        (Math.abs(size.width - prevSize.width) > 40 ||
+          Math.abs(size.height - prevSize.height) > 40)
+      ) {
+        scheduleAnchorRestore();
+      }
+      prevSize = size;
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [scheduleAnchorRestore]);
+
+  // تكبير/تصغير الخط يعيد تدفق الأسطر بالقفزة نفسها.
+  const prevFontSizeRef = useRef<number | null>(null);
+  useEffect(() => {
+    const size = computeTextFontSizePx(baseFontSizePx, textSizePercent);
+    if (prevFontSizeRef.current !== null && prevFontSizeRef.current !== size) {
+      scheduleAnchorRestore();
+    }
+    prevFontSizeRef.current = size;
+  }, [baseFontSizePx, textSizePercent, scheduleAnchorRestore]);
+
+  useEffect(
+    () => () => {
+      if (anchorRestoreTimerRef.current) {
+        clearTimeout(anchorRestoreTimerRef.current);
+      }
+    },
+    []
+  );
 
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     // Taps on ayahs are handled by the ayah spans; taps on buttons too.
@@ -478,7 +569,15 @@ export function TextReader({
         ) : surahData ? (
           <div
             className="mx-auto w-full max-w-2xl px-5 pt-6"
-            style={{ paddingBottom: hasActiveAudio ? 190 : 120 }}
+            style={{
+              // (الجولة ٤، 3-7) ارتفاع المشغّل متغير (سطور حالة
+              // ولوحات وخط كبير) — الإزاحات مربوطة بمتغير CSS
+              // يضبطه المشغّل/التطبيق إن وُجد، والاحتياطي هو
+              // الرقم الثابت السابق نفسه فلا يتغير شيء بدونه.
+              paddingBottom: hasActiveAudio
+                ? 'calc(var(--sadiq-player-height, 136px) + 54px)'
+                : 120,
+            }}
           >
             {/* Surah header */}
             <div className="mb-6 rounded-2xl border border-amber-900/20 bg-amber-100/50 px-4 py-3 text-center dark:border-amber-200/20 dark:bg-amber-200/10">
@@ -611,9 +710,12 @@ export function TextReader({
           role="dialog"
           aria-modal="true"
           aria-label={`تفسير الآية ${toArabicDigits(selectedAyah.numberInSurah)}`}
-          className={`absolute inset-x-0 z-30 flex max-h-[62%] flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl dark:border-neutral-700 dark:bg-[#16130e] ${
-            hasActiveAudio ? 'bottom-[136px]' : 'bottom-0'
-          }`}
+          style={{
+            bottom: hasActiveAudio
+              ? 'var(--sadiq-player-height, 136px)'
+              : 0,
+          }}
+          className="absolute inset-x-0 z-30 flex max-h-[62%] flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl dark:border-neutral-700 dark:bg-[#16130e]"
         >
           <div className="flex shrink-0 justify-center pt-2">
             <span className="h-1.5 w-12 rounded-full bg-neutral-300 dark:bg-neutral-700" />
@@ -712,9 +814,12 @@ export function TextReader({
       {visibleInfo && !selectedAyah && (
         <div
           dir="rtl"
-          className={`absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-neutral-300/70 bg-white/90 px-4 py-2 text-xs font-bold text-neutral-800 shadow-lg backdrop-blur dark:border-neutral-700 dark:bg-black/85 dark:text-neutral-100 ${
-            hasActiveAudio ? 'bottom-[136px]' : ''
-          }`}
+          style={{
+            bottom: hasActiveAudio
+              ? 'calc(var(--sadiq-player-height, 124px) + 12px)'
+              : 12,
+          }}
+          className="absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-neutral-300/70 bg-white/90 px-4 py-2 text-xs font-bold text-neutral-800 shadow-lg backdrop-blur dark:border-neutral-700 dark:bg-black/85 dark:text-neutral-100"
         >
           <span>
             صفحة {toArabicDigits(visibleInfo.page)} / {toArabicDigits(604)}
@@ -740,7 +845,14 @@ export function TextReader({
 
       {/* التمرير التلقائي (177): شريحة استئناف بعد إيقافه بلمس المستخدم. */}
       {autoScrollEnabled && autoScrollPaused && !selectedAyah && (
-        <div className="absolute bottom-16 left-1/2 z-20 -translate-x-1/2">
+        <div
+          className="absolute left-1/2 z-20 -translate-x-1/2"
+          style={{
+            bottom: hasActiveAudio
+              ? 'calc(var(--sadiq-player-height, 136px) + 16px)'
+              : 64,
+          }}
+        >
           <button
             type="button"
             onClick={() => setAutoScrollPaused(false)}

@@ -10,8 +10,43 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <!-- يطابق المظهر الفاتح الافتراضي، ويحدّثه App عند تبديل الداكن -->
+    <!-- يطابق المظهر الفاتح الافتراضي، ويحدّثه سكربت ما قبل
+         الرسم أدناه ثم App عند تبديل الداكن -->
     <meta name="theme-color" content="#ffffff" />
+    <!--
+      وميض الفتح (الجولة ٤، 4-1): قبل أي رسم يُقرأ المظهر
+      المحفوظ (نفس مفتاح إعدادات App) فيُطبَّق فئة dark ولون
+      الخلفية وtheme-color فوراً — مستخدم الداكن لا يرى أبيض
+      قبل الأسود. الافتراضي عند غياب إعداد: فاتح (كما في App).
+    -->
+    <style>
+      html { background-color: #ffffff; }
+      html.dark { background-color: #000000; }
+    </style>
+    <script>
+      (function () {
+        try {
+          var theme = 'light';
+          var raw = localStorage.getItem('sadiq_settings_v1');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.theme === 'string') theme = parsed.theme;
+          }
+          var dark =
+            theme === 'dark' ||
+            (theme === 'system' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) {
+            document.documentElement.classList.add('dark');
+            document
+              .querySelector('meta[name="theme-color"]')
+              .setAttribute('content', '#000000');
+          }
+        } catch (e) {
+          /* تخزين غير متاح: يبقى الفاتح الافتراضي ويصحّحه App */
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

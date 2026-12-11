@@ -107,9 +107,11 @@ export function OnboardingWizard({
     else onDone(choices);
   };
 
-  // إدارة تركيز النافذة (4-1): المعالج مفتوح ما دام مركّباً،
-  // وEscape بمثابة «تخطي» المتاح في كل خطوة.
-  const dialogRef = useDialogFocus(true, onSkip);
+  // إدارة تركيز النافذة (4-1): المعالج مفتوح ما دام مركّباً.
+  // Escape لا ينهيه (الجولة ٤، 2-5): كان بمثابة «تخطي» دائم يكتب
+  // علم الإتمام فلا يعود المعالج أبداً، ولو قصد المستخدم إغلاق
+  // قائمة منسدلة داخل خطوة — الإنهاء بزر «تخطي» الصريح فقط.
+  const dialogRef = useDialogFocus(true, onSkip, { closeOnEscape: false });
 
   return (
     <div
@@ -120,7 +122,10 @@ export function OnboardingWizard({
       aria-modal="true"
       aria-label="الإعداد الأولي"
     >
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl">
+      {/* حد ارتفاع + تمرير داخلي لمحتوى الخطوة (الجولة ٤، 3-4):
+          في الأفقي/الخط الكبير لا تُقصّ الأطراف، وأزرار التنقل
+          خارج منطقة التمرير فتبقى واصلة دائماً. */}
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl">
         <h2 className="mb-1 text-base font-bold text-black dark:text-white">
           أهلاً بك في صديق المسلم
         </h2>
@@ -149,6 +154,7 @@ export function OnboardingWizard({
           {STEP_TITLES[step]}
         </h3>
 
+        <div className="min-h-0 flex-1 overflow-y-auto">
         {step === 'reciter' && (
           <div className="mt-3 space-y-2">
             {reciters.length > 0 ? (
@@ -326,7 +332,8 @@ export function OnboardingWizard({
             «إنهاء» يطبّق اختياراتك، و«تخطي» يتجاهلها.
           </p>
         )}
-        <div className="mt-5 flex items-center gap-2">
+        </div>
+        <div className="mt-5 flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={goNext}

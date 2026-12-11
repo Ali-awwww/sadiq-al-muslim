@@ -81,9 +81,9 @@ export function renderProvider(ui: React.ReactNode) {
 
 /** سورة البقرة مصغّرة (3 آيات) لاختبارات التشغيل — أرقام عالمية حقيقية. */
 export const SURAH2_AYAH_TEXTS = [
-  { number: 8, numberInSurah: 1, text: 'الم' },
-  { number: 9, numberInSurah: 2, text: 'ذلك الكتاب لا ريب فيه هدى للمتقين' },
-  { number: 10, numberInSurah: 3, text: 'الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم ينفقون' },
+  { number: 8, numberInSurah: 1, page: 2, text: 'الم' },
+  { number: 9, numberInSurah: 2, page: 2, text: 'ذلك الكتاب لا ريب فيه هدى للمتقين' },
+  { number: 10, numberInSurah: 3, page: 2, text: 'الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم ينفقون' },
 ];
 
 export const SURAH2_TIMINGS = [
@@ -133,7 +133,7 @@ export function installAudioFetch(opts?: {
     if (u.includes('api.alquran.cloud/v1/surah/2/')) {
       if (opts?.surahReject) throw new Error('surah offline');
       return new Response(
-        JSON.stringify({ code: 200, data: { number: 2, ayahs: SURAH2_AYAH_TEXTS } }),
+        JSON.stringify({ code: 200, data: { number: 2, name: 'البقرة', englishName: 'Al-Baqara', revelationType: 'Medinan', numberOfAyahs: 286, ayahs: SURAH2_AYAH_TEXTS } }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }

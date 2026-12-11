@@ -1,10 +1,47 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * متغيرات ارتفاع الشريطين السفليين (الجولة ٤، 3-7): القيم
+ * الافتراضية هنا، والقيم الفعلية المقاسة تُنشر من MiniPlayer
+ * وBottomTabBar عند تغيّر ارتفاعهما (لوحات، خط كبير، safe-area).
+ * كل إزاحة فوق المشغّل (حشوة محتوى، بطاقة تحديث، ورقة تفسير
+ * الوضع النصي، مؤشر صفحة) ترتبط بـ --sadiq-bottom-chrome-height
+ * بدل أرقام ثابتة لارتفاع متغير.
+ */
+:root {
+  --sadiq-player-height: 0px;
+  --sadiq-tabbar-height: calc(3.75rem + env(safe-area-inset-bottom, 0px));
+  --sadiq-bottom-chrome-height: calc(
+    var(--sadiq-tabbar-height) + var(--sadiq-player-height)
+  );
+}
+
 @layer base {
   html {
     font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  /*
+   * مؤشر تركيز مصمم عام (الجولة ٤، 4-2): كان موضعان فقط لهما
+   * مؤشر، وبقية الأزرار على مخطط المتصفح الذي قد يختفي في
+   * WebView، والحقول بـ focus:outline-none بلا بديل واضح.
+   * :focus-visible وحده فلا يظهر مع اللمس/النقر، و!important
+   * لتجاوز أدوات outline-none في الحقول تحديداً.
+   */
+  :focus-visible {
+    outline: 2px solid #000000 !important;
+    outline-offset: 2px;
+  }
+
+  html.dark :focus-visible {
+    outline-color: #ffffff !important;
   }
 
   body {
@@ -45,6 +82,39 @@ html.dark .mushaf-page-surface {
 
 .pt-safe {
   padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+}
+
+/*
+ * حشوة جانبية آمنة (3-7): حافتا النتوء في الوضع الأفقي —
+ * لا تقل عن ٠٫٧٥rem ولا تنقص عن منطقة الأمان الجانبية.
+ */
+.px-safe-inline {
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+/* رابط التخطي إلى المحتوى (الجولة ٤، 4-3): مخفي حتى التركيز. */
+.sadiq-skip-link {
+  position: fixed;
+  top: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 60;
+  transform: translateY(-300%);
+  border-radius: 0.75rem;
+  background: #000000;
+  color: #ffffff;
+  padding: 0.625rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.sadiq-skip-link:focus-visible {
+  transform: none;
+}
+
+html.dark .sadiq-skip-link {
+  background: #ffffff;
+  color: #000000;
 }
 
 /* Crisp monochrome scrollbar */

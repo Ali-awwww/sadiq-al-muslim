@@ -7,7 +7,7 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { fetchAyahByNumber } from '../lib/api';
 import {
@@ -30,7 +30,9 @@ import {
 } from '../lib/khatmaStats';
 import {
   cancelEveningNudge,
+  eveningNudgeDateForToday,
   isNativePlatform,
+  isValidTimeHHMM,
   scheduleEveningNudge,
   sendTestWirdNotification,
   syncSecondReminder,
@@ -47,6 +49,7 @@ import { shareAyahAsImage } from '../lib/shareImage';
 import type { Ayah, KhatmaState, LastReadPosition, QuranMeta } from '../types/quran';
 
 type ReminderNoticeKey = 'daily' | 'second' | 'evening' | 'test';
+type ReminderKey = 'daily' | 'second' | 'evening';
 
 /** صيغتا «يوم» و«صفحة» عبر countLabel المشتركة (2-2) —
  * النسختان المحليتان كانتا تكرران خلل الأعداد المركّبة. */
@@ -99,11 +102,50 @@ export function KhatmaView({
   >({});
   const setReminderNotice = (key: ReminderNoticeKey, msg: string | null) =>
     setReminderNotices((prev) => ({ ...prev, [key]: msg ?? undefined }));
+  // قفل عملية لكل تذكير (الجولة ٤، 2-3): أثناء إيقاف/تفعيل/
+  // إعادة جدولة معلّقة تُتجاهل نقرات التبديل وتغييرات الوقت لنفس
+  // التذكير، فلا تنتهي جدولة بعد إلغاء في الطابور والواجهة
+  // «موقوف» والمجدول حيّ. القفل ref للتجاهل الفوري في نفس
+  // النقرة، وحالة لعرض الانشغال.
+  const reminderBusyRef = useRef<Set<ReminderKey>>(new Set());
+  const [reminderBusy, setReminderBusy] = useState<
+    Partial<Record<ReminderKey, boolean>>
+  >({});
+  const runReminderOp = async (
+    key: ReminderKey,
+    op: () => Promise<void>
+  ): Promise<void> => {
+    if (reminderBusyRef.current.has(key)) return;
+    reminderBusyRef.current.add(key);
+    setReminderBusy((prev) => ({ ...prev, [key]: true }));
+    try {
+      await op();
+    } finally {
+      reminderBusyRef.current.delete(key);
+      setReminderBusy((prev) => ({ ...prev, [key]: false }));
+    }
+  };
+  // آخر وقت صالح لكل تذكير — يُرجع إليه عند ترك حقل وقت غير
+  // مكتمل، فلا تبقى الواجهة بوقت لا يطابق المجدول.
+  const lastValidReminderTimesRef = useRef<Record<ReminderKey, string>>({
+    daily: isValidTimeHHMM(khatma.reminderTime) ? khatma.reminderTime : '08:00',
+    second:
+      khatma.reminderTime2 && isValidTimeHHMM(khatma.reminderTime2)
+        ? khatma.reminderTime2
+        : '20:00',
+    evening:
+      khatma.eveningNudgeTime && isValidTimeHHMM(khatma.eveningNudgeTime)
+        ? khatma.eveningNudgeTime
+        : '21:00',
+  });
   // تأكيد إعادة ضبط سجل الختمة: المسح بلا رجعة فلا يحدث بنقرة واحدة.
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  // تأكيد مدمّر (الجولة ٤، 2-2): التركيز الأولي على «إلغاء»
+  // الموسوم data-dialog-safe لا على «نعم، امسح السجل».
   const confirmResetDialogRef = useDialogFocus(
     confirmResetOpen,
-    () => setConfirmResetOpen(false)
+    () => setConfirmResetOpen(false),
+    { initialFocus: 'safe' }
   );
   // تذكيرات إضافية (181): قسم قابل للطي — شاشات نظيفة مرتبة.
   const [extraRemindersOpen, setExtraRemindersOpen] = useState(false);
@@ -309,6 +351,97 @@ export function KhatmaView({
     setReminderNotice('evening', onNotice);
   };
 
+  // تغيير وقت تذكير (الجولة ٤، 2-3): إعادة الجدولة بنفس المعرّف
+  // لا تلغي القديم قبل نجاح الجديد (nativeReminders)، ففشلها
+  // يعني المجدول القديم حيّ بوقته السابق — لذلك لا تُطفأ الواجهة
+  // بل يرجع الوقت المعروض للسابق مع رسالة صادقة، فتطابق الواجهة
+  // المجدول فعلياً. ويمر عبر قفل العملية فلا يسبق/يلحق إيقافاً
+  // معلّقاً فينتهي مجدولاً والواجهة موقوفة.
+  const handleReminderTimeChange = (key: ReminderKey, next: string) => {
+    void runReminderOp(key, async () => {
+      const name =
+        key === 'daily'
+          ? 'تذكير الورد اليومي'
+          : key === 'second'
+            ? 'التذكير الثاني'
+            : 'التذكير المسائي';
+      const prevTime =
+        key === 'daily'
+          ? khatma.reminderTime
+          : key === 'second'
+            ? (khatma.reminderTime2 ?? '20:00')
+            : (khatma.eveningNudgeTime ?? '21:00');
+      const enabled =
+        key === 'daily'
+          ? khatma.reminderEnabled
+          : key === 'second'
+            ? khatma.reminderEnabled2
+            : khatma.eveningNudgeEnabled;
+      const applyTime = (time: string) =>
+        onUpdateKhatma((prev) =>
+          key === 'daily'
+            ? { ...prev, reminderTime: time }
+            : key === 'second'
+              ? { ...prev, reminderTime2: time }
+              : { ...prev, eveningNudgeTime: time }
+        );
+      applyTime(next);
+      if (!enabled || !isNativePlatform()) {
+        if (isValidTimeHHMM(next))
+          lastValidReminderTimesRef.current[key] = next;
+        return;
+      }
+      if (!isValidTimeHHMM(next)) {
+        setReminderNotice(
+          key,
+          `الوقت غير مكتمل — ما زال ${name} مفعّلاً بوقته السابق.`
+        );
+        return;
+      }
+      const ok =
+        key === 'daily'
+          ? await syncWirdReminder(true, next)
+          : key === 'second'
+            ? await syncSecondReminder(true, next)
+            : await scheduleEveningNudge(next, pagesReadToday);
+      if (!ok) {
+        applyTime(prevTime);
+        setReminderNotice(
+          key,
+          `تعذّر تغيير وقت ${name} — ما زال مفعّلاً بوقته السابق.`
+        );
+        return;
+      }
+      lastValidReminderTimesRef.current[key] = next;
+      setReminderNotice(
+        key,
+        key === 'evening' &&
+          (pagesReadToday > 0 || !eveningNudgeDateForToday(next))
+          ? 'لن يصلك التذكير المسائي الليلة — قرأت وردك اليوم أو مرّ الوقت الجديد.'
+          : null
+      );
+    });
+  };
+
+  // ترك حقل وقت غير مكتمل: رجوع لآخر وقت صالح يطابق المجدول.
+  const handleReminderTimeBlur = (key: ReminderKey) => {
+    const current =
+      key === 'daily'
+        ? khatma.reminderTime
+        : key === 'second'
+          ? (khatma.reminderTime2 ?? '20:00')
+          : (khatma.eveningNudgeTime ?? '21:00');
+    if (isValidTimeHHMM(current)) return;
+    const fallback = lastValidReminderTimesRef.current[key];
+    onUpdateKhatma((prev) =>
+      key === 'daily'
+        ? { ...prev, reminderTime: fallback }
+        : key === 'second'
+          ? { ...prev, reminderTime2: fallback }
+          : { ...prev, eveningNudgeTime: fallback }
+    );
+  };
+
   const handleSendTestNotification = async () => {
     if (isNativePlatform()) {
       const ok = await sendTestWirdNotification();
@@ -324,19 +457,47 @@ export function KhatmaView({
       setReminderNotice('test', 'الإذن غير ممنوح لإرسال الإشعارات.');
       return;
     }
-    new Notification('صديق المسلم — وردك اليومي', {
-      body: `ورد اليوم: من صفحة ${toArabicDigits(wirdStartPage)} إلى صفحة ${toArabicDigits(wirdEndPage)}.`,
-    });
+    // تغذية راجعة ظاهرة كما في الأصلي (الجولة ٤، 4-15) — كان
+    // نجاح الويب صامتاً، وبعض المتصفحات ترمي هنا أصلاً.
+    try {
+      new Notification('صديق المسلم — وردك اليومي', {
+        body: `ورد اليوم: من صفحة ${toArabicDigits(wirdStartPage)} إلى صفحة ${toArabicDigits(wirdEndPage)}.`,
+      });
+      setReminderNotice(
+        'test',
+        'أُرسل إشعار تجريبي — إن لم يظهر، تحقق من إذن الإشعارات في متصفحك.'
+      );
+    } catch {
+      setReminderNotice(
+        'test',
+        'تعذّر إرسال الإشعار التجريبي من هذا المتصفح.'
+      );
+    }
   };
 
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const shareFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const showShareFeedback = (msg: string) => {
+    setShareFeedback(msg);
+    if (shareFeedbackTimerRef.current)
+      clearTimeout(shareFeedbackTimerRef.current);
+    shareFeedbackTimerRef.current = setTimeout(
+      () => setShareFeedback(null),
+      3000
+    );
+  };
 
   const handleShareAyahOfDay = async () => {
     if (!ayahOfDay) return;
     setSharing(true);
     setShareFeedback(null);
     try {
-      await shareAyahAsImage({
+      // صياغة صادقة بحسب النتيجة الفعلية (الجولة ٤، 3-2): بديل
+      // <a download> لا يحفظ شيئاً في WebView أندرويد، فلا ادعاء
+      // «نُزّلت إلى جهازك» إلا إن أبلغت الدالة بتنزيل فعلي.
+      const outcome: unknown = await shareAyahAsImage({
         ayahText: stripLeadingBasmala(
           ayahOfDay.text,
           ayahOfDay.surah?.number ?? 1,
@@ -346,11 +507,29 @@ export function KhatmaView({
         ayahNumber: ayahOfDay.numberInSurah,
         darkMode: isDark,
       });
-      setShareFeedback('جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت، وإلا نُزّلت إلى جهازك.');
-      setTimeout(() => setShareFeedback(null), 3000);
+      const result =
+        typeof outcome === 'string'
+          ? outcome
+          : outcome && typeof outcome === 'object'
+            ? String(
+                (outcome as { result?: unknown; status?: unknown }).result ??
+                  (outcome as { status?: unknown }).status ??
+                  ''
+              )
+            : '';
+      showShareFeedback(
+        result === 'shared'
+          ? 'فُتحت نافذة مشاركة صورة الآية.'
+          : result === 'downloaded'
+            ? 'نُزّلت صورة الآية إلى جهازك.'
+            : result === 'cancelled'
+              ? 'أُلغيت مشاركة صورة الآية — لم يُنزَّل شيء.'
+              : result === 'unsupported'
+                ? 'مشاركة الصور أو تنزيلها غير مدعومة على هذا الجهاز حالياً.'
+                : 'جُهّزت صورة الآية — إن لم تظهر نافذة مشاركة أو تنزيل، فجهازك لا يدعمها من هنا.'
+      );
     } catch {
-      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
-      setTimeout(() => setShareFeedback(null), 3000);
+      showShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
     } finally {
       setSharing(false);
     }
@@ -580,6 +759,7 @@ export function KhatmaView({
         >
           <div
             ref={confirmResetDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="تأكيد إعادة ضبط سجل الختمة"
@@ -615,6 +795,7 @@ export function KhatmaView({
               </button>
               <button
                 type="button"
+                data-dialog-safe
                 onClick={() => setConfirmResetOpen(false)}
                 className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 px-4 text-sm font-bold text-black dark:border-neutral-700 dark:text-white"
               >
@@ -802,33 +983,17 @@ export function KhatmaView({
               type="time"
               aria-label="وقت التذكير"
               value={khatma.reminderTime}
-              onChange={(e) => {
-                const next = e.target.value;
-                onUpdateKhatma((prev) => ({ ...prev, reminderTime: next }));
-                // إعادة جدولة التذكير فوراً بالوقت الجديد إن كان
-                // مفعّلاً — نتيجتها لا تُهمل (3-9): إعادة الجدولة
-                // تلغي القديم أولاً، ففشلها يعني لا تذكير مجدولاً
-                // ولا واجهة «مفعّل» كاذبة.
-                if (khatma.reminderEnabled && isNativePlatform()) {
-                  void syncWirdReminder(true, next).then((ok) => {
-                    if (!ok) {
-                      onUpdateKhatma((prev) => ({
-                        ...prev,
-                        reminderEnabled: false,
-                      }));
-                      setReminderNotice(
-                        'daily',
-                        reminderFailNotice('تذكير الورد اليومي')
-                      );
-                    }
-                  });
-                }
-              }}
+              aria-disabled={reminderBusy.daily || undefined}
+              onChange={(e) =>
+                handleReminderTimeChange('daily', e.target.value)
+              }
+              onBlur={() => handleReminderTimeBlur('daily')}
               className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
             />
             <button
               type="button"
-              onClick={() => void handleToggleReminder()}
+              onClick={() => void runReminderOp('daily', handleToggleReminder)}
+              aria-disabled={reminderBusy.daily || undefined}
               className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
                 khatma.reminderEnabled
                   ? 'bg-black text-white dark:bg-white dark:text-black'
@@ -908,29 +1073,17 @@ export function KhatmaView({
                     type="time"
                     aria-label="وقت التذكير الثاني"
                     value={khatma.reminderTime2 ?? '20:00'}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      onUpdateKhatma((prev) => ({ ...prev, reminderTime2: next }));
-                      if (khatma.reminderEnabled2 && isNativePlatform()) {
-                        void syncSecondReminder(true, next).then((ok) => {
-                          if (!ok) {
-                            onUpdateKhatma((prev) => ({
-                              ...prev,
-                              reminderEnabled2: false,
-                            }));
-                            setReminderNotice(
-                              'second',
-                              reminderFailNotice('التذكير الثاني')
-                            );
-                          }
-                        });
-                      }
-                    }}
+                    aria-disabled={reminderBusy.second || undefined}
+                    onChange={(e) =>
+                      handleReminderTimeChange('second', e.target.value)
+                    }
+                    onBlur={() => handleReminderTimeBlur('second')}
                     className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
                   />
                   <button
                     type="button"
-                    onClick={() => void handleToggleSecondReminder()}
+                    onClick={() => void runReminderOp('second', handleToggleSecondReminder)}
+                    aria-disabled={reminderBusy.second || undefined}
                     className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
                       khatma.reminderEnabled2
                         ? 'bg-black text-white dark:bg-white dark:text-black'
@@ -968,31 +1121,17 @@ export function KhatmaView({
                     type="time"
                     aria-label="وقت تذكير الفوات المسائي"
                     value={khatma.eveningNudgeTime ?? '21:00'}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      onUpdateKhatma((prev) => ({ ...prev, eveningNudgeTime: next }));
-                      if (khatma.eveningNudgeEnabled && isNativePlatform()) {
-                        void scheduleEveningNudge(next, pagesReadToday).then(
-                          (ok) => {
-                            if (!ok) {
-                              onUpdateKhatma((prev) => ({
-                                ...prev,
-                                eveningNudgeEnabled: false,
-                              }));
-                              setReminderNotice(
-                                'evening',
-                                reminderFailNotice('التذكير المسائي')
-                              );
-                            }
-                          }
-                        );
-                      }
-                    }}
+                    aria-disabled={reminderBusy.evening || undefined}
+                    onChange={(e) =>
+                      handleReminderTimeChange('evening', e.target.value)
+                    }
+                    onBlur={() => handleReminderTimeBlur('evening')}
                     className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
                   />
                   <button
                     type="button"
-                    onClick={() => void handleToggleEveningNudge()}
+                    onClick={() => void runReminderOp('evening', handleToggleEveningNudge)}
+                    aria-disabled={reminderBusy.evening || undefined}
                     className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
                       khatma.eveningNudgeEnabled
                         ? 'bg-black text-white dark:bg-white dark:text-black'

@@ -76,6 +76,14 @@ export function UnderstandingView({
   // مشاركة آية كصورة من شاشة التفسير (182).
   const [sharingAyah, setSharingAyah] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  // مؤقّت رسالة المشاركة مُدار (الجولة ٤، 3-13): مشاركة ثانية
+  // سريعة لا يمحو مؤقّتُ الأولى رسالتَها مبكراً.
+  const shareFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showShareFeedback = useCallback((msg: string, ms = 3000) => {
+    if (shareFeedbackTimerRef.current) clearTimeout(shareFeedbackTimerRef.current);
+    setShareFeedback(msg);
+    shareFeedbackTimerRef.current = setTimeout(() => setShareFeedback(null), ms);
+  }, []);
 
   useEffect(() => {
     if (initialSurah) {
@@ -135,6 +143,13 @@ export function UnderstandingView({
         if (editionId === '14') {
           const res = await fetchIbnKathirByAyah(surahNum, ayahNum);
           if (!isCurrent()) return;
+          // تحقق هوية (الجولة ٤، 2-8) كما في فرعي الترجمة/
+          // التفسير: نص لآية أخرى لا يُوسم باسم المطلوبة.
+          if (res.data.surah !== surahNum || res.data.ayah !== ayahNum) {
+            setTafsirContent(null);
+            setTafsirError('تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.');
+            return;
+          }
           setTafsirContent({
             text: res.data.text,
             isHtml: true,
@@ -231,7 +246,7 @@ export function UnderstandingView({
     setSharingAyah(true);
     setShareFeedback(null);
     try {
-      await shareAyahAsImage({
+      const shareResult = await shareAyahAsImage({
         ayahText: stripLeadingBasmala(
           currentUthmaniAyah.text,
           selectedSurah,
@@ -241,15 +256,19 @@ export function UnderstandingView({
         ayahNumber: safeAyahNum,
         darkMode: isDark,
       });
-      // shareAyahAsImage تفتح نافذة المشاركة إن توفرت، وإلا تنزّل
-      // الصورة إلى الجهاز — الرسالة تقول الاحتمالين بلا ادعاء مشاركة.
-      setShareFeedback(
-        'جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت، وإلا نُزّلت إلى جهازك.'
+      // الرسالة بحسب النتيجة الفعلية (الجولة ٤، 3-2): لا ادعاء
+      // تنزيل لم يحدث، والإلغاء لا يظهر نجاحاً.
+      showShareFeedback(
+        shareResult === 'shared'
+          ? 'فُتحت نافذة مشاركة صورة الآية.'
+          : shareResult === 'downloaded'
+            ? 'نُزّلت صورة الآية إلى جهازك.'
+            : 'أُلغيت مشاركة صورة الآية — لم يُنزَّل شيء.'
       );
-      setTimeout(() => setShareFeedback(null), 6000);
+      
     } catch {
-      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
-      setTimeout(() => setShareFeedback(null), 3000);
+      showShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
+      
     } finally {
       setSharingAyah(false);
     }

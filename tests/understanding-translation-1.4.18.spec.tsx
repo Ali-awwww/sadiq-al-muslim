@@ -43,8 +43,8 @@ function installFetch() {
               name: 'سُورَةُ ٱلْفَاتِحَةِ',
               numberOfAyahs: 7,
               ayahs: [
-                { number: 1, text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', numberInSurah: 1 },
-                { number: 2, text: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ', numberInSurah: 2 },
+                { number: 1, text: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', numberInSurah: 1, page: 1 },
+                { number: 2, text: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ', numberInSurah: 2, page: 1 },
               ],
             },
           }),
@@ -73,6 +73,7 @@ function installFetch() {
                   number: 1,
                   text: 'In the name of Allah, the Entirely Merciful, the Especially Merciful.',
                   numberInSurah: 1,
+                  page: 1,
                 },
               ],
               edition: {

@@ -8,7 +8,7 @@ import { RecitersView } from './components/RecitersView';
 import { SettingsView } from './components/SettingsView';
 import { UnderstandingView } from './components/UnderstandingView';
 import { UpdateInstallButton } from './components/UpdateInstallButton';
-import { AudioProvider, useAudio } from './context/AudioContext';
+import { AudioProvider } from './context/AudioContext';
 import { notifyStorageSaveFailed, useLocalStorage } from './hooks/useLocalStorage';
 import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString, userErrorMessage } from './lib/arabic';
@@ -142,7 +142,11 @@ const TAB_TITLES: Record<AppTab, string> = {
 };
 
 function AppShell() {
-  const { activeTrack } = useAudio();
+  // لا استهلاك لسياق الصوت هنا (الجولة ٤، 3-1): كان AppShell
+  // يعيد رندر التبويب النشط كاملاً مع كل تحديث لموضع التلاوة
+  // رغم أنه لا يحتاج إلا وجود مسار لحشوة المحتوى وبطاقة
+  // التحديث — صارتا مرتبطتين بمتغيرات CSS لارتفاع المشغّل
+  // الفعلي (3-7) فلا حاجة لأي اشتراك.
 
   const [activeTab, setActiveTab] = useState<AppTab>('mushaf');
   // إعلان تبديل التبويب لقارئ الشاشة (4-10) — يُضبط عند التبديل
@@ -268,16 +272,70 @@ function AppShell() {
     void loadReciters();
   }, [loadMeta, loadReciters]);
 
-  // Automatic update check on launch (at most once a day, silent on failure)
-  useEffect(() => {
-    let cancelled = false;
+  // Automatic update check on launch (at most once a day, silent
+  // on failure) — ويُعاد عند تغيّر اليوم بعد تعليق طويل (3-8).
+  // لا يُصفَّر updateInfo عند رجوع null: الفحص نفسه مرة/يوم
+  // فيرجع null في نفس اليوم دون أن يعني زوال التحديث.
+  const lastUpdateCheckDayRef = useRef<string | null>(null);
+  const runUpdateCheck = useCallback(() => {
+    lastUpdateCheckDayRef.current = getTodayDateString();
     void checkUpdateForLaunch().then((info) => {
-      if (!cancelled) setUpdateInfo(info);
+      if (info) setUpdateInfo(info);
     });
-    return () => {
-      cancelled = true;
-    };
   }, []);
+  useEffect(() => {
+    runUpdateCheck();
+  }, [runUpdateCheck]);
+
+  // منتصف الليل والاستئناف بعد تعليق طويل (الجولة ٤، 3-8):
+  // todayKey حالة تُحدَّث عند عودة الظهور/التركيز وعند منتصف
+  // الليل أثناء الفتح، فيعيد رندر التبويب النشط بحساب تاريخ
+  // جديد (آية اليوم وعداد الختمة في KhatmaView يشتقان من
+  // تاريخ الرندر)، وتُعاد قراءة إذن الإشعارات (قد يُلغى من
+  // إعدادات النظام أثناء التعليق)، ويُعاد فحص التحديث إن
+  // تغيّر اليوم منذ آخر فحص.
+  const [todayKey, setTodayKey] = useState<string>(getTodayDateString);
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermission | null>(() =>
+      typeof Notification === 'undefined' ? null : Notification.permission
+    );
+  useEffect(() => {
+    const refreshDayState = () => {
+      if (document.visibilityState !== 'visible') return;
+      const today = getTodayDateString();
+      setTodayKey((prev) => (prev === today ? prev : today));
+      if (typeof Notification !== 'undefined') {
+        setNotificationPermission(Notification.permission);
+      }
+      if (lastUpdateCheckDayRef.current !== today) runUpdateCheck();
+    };
+    document.addEventListener('visibilitychange', refreshDayState);
+    window.addEventListener('focus', refreshDayState);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshDayState);
+      window.removeEventListener('focus', refreshDayState);
+    };
+  }, [runUpdateCheck]);
+
+  // التطبيق مفتوح ومرئي عبر منتصف الليل: مؤقّت لبداية اليوم
+  // التالي (+ هامش صغير) يعيد الحساب دون انتظار تفاعل.
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      1
+    );
+    const id = setTimeout(() => {
+      const today = getTodayDateString();
+      setTodayKey(today);
+      if (lastUpdateCheckDayRef.current !== today) runUpdateCheck();
+    }, nextMidnight.getTime() - now.getTime());
+    return () => clearTimeout(id);
+  }, [todayKey, runUpdateCheck]);
 
   // 3-36: فشل الحفظ على الجهاز (يطلقه useLocalStorage مكبوح
   // التكرار) — إشعار صادق قابل للإغلاق، مرة واحدة في الجلسة.
@@ -300,7 +358,7 @@ function AppShell() {
   const lastNotified2DateRef = useRef<string | null>(null);
   const lastNudgedDateRef = useRef<string | null>(null);
   const pagesToday =
-    khatma.todayDate === getTodayDateString() ? khatma.pagesReadToday : 0;
+    khatma.todayDate === todayKey ? khatma.pagesReadToday : 0;
   useEffect(() => {
     if (isNativePlatform()) return;
     if (
@@ -378,6 +436,10 @@ function AppShell() {
     khatma.eveningNudgeTime,
     pagesToday,
     lastRead?.page,
+    // إعادة تقييم عند عودة الظهور بإذن محدّث أو يوم جديد (3-8)؛
+    // القراءة الفعلية للإذن داخل الأثر تبقى طازجة.
+    notificationPermission,
+    todayKey,
   ]);
 
   // 181: جدولة تذكير الفوات المسائي عند التشغيل — فقط إن لم تُقرأ
@@ -387,8 +449,10 @@ function AppShell() {
     if (!khatma.eveningNudgeEnabled) return;
     if (pagesToday > 0) return;
     void scheduleEveningNudge(khatma.eveningNudgeTime ?? '21:00', pagesToday);
+    // todayKey: إعادة جدولة عند تغيّر اليوم بعد تعليق (3-8) —
+    // بقية القيم تُقرأ لحظة الجدولة عمداً.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [todayKey]);
 
   // 181: إلغاء تذكير الفوات فور إتمام أول صفحة اليوم.
   useEffect(() => {
@@ -496,12 +560,39 @@ function AppShell() {
       className={`bg-white text-black dark:bg-black dark:text-white ${
         activeTab === 'mushaf'
           ? 'h-screen h-[100dvh] overflow-hidden flex flex-col pb-0'
-          : `min-h-screen ${activeTrack ? 'pb-36' : 'pb-20'}`
+          : 'min-h-screen'
       }`}
+      style={
+        activeTab === 'mushaf'
+          ? undefined
+          : {
+              // حشوة سفلية بارتفاع الشريطين الفعلي (3-7) لا رقم ثابت.
+              paddingBottom:
+                'max(5rem, calc(var(--sadiq-bottom-chrome-height) + 0.75rem))',
+            }
+      }
     >
+      <a
+        href="#sadiq-main"
+        className="sadiq-skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('sadiq-main')?.focus();
+        }}
+      >
+        تخطَّ إلى المحتوى
+      </a>
       <div role="status" aria-live="polite" className="sr-only">
         {tabAnnouncement}
       </div>
+
+      <main
+        id="sadiq-main"
+        tabIndex={-1}
+        className={
+          activeTab === 'mushaf' ? 'flex min-h-0 flex-1 flex-col' : undefined
+        }
+      >
 
       {activeTab === 'mushaf' && (
         <MushafReader
@@ -578,14 +669,19 @@ function AppShell() {
           reciters={reciters}
         />
       )}
+      </main>
 
       {updateInfo && (
         <div
           role="status"
           aria-label="تحديث جديد متوفر"
-          className={`fixed inset-x-3 z-50 mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 ${
-            activeTrack ? 'bottom-44' : 'bottom-20'
-          }`}
+          className="fixed z-50 mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95"
+          style={{
+            // فوق المشغّل بارتفاعه الفعلي (3-7)، وجوانب آمنة في الأفقي.
+            bottom: 'calc(var(--sadiq-bottom-chrome-height) + 0.75rem)',
+            left: 'max(0.75rem, env(safe-area-inset-left, 0px))',
+            right: 'max(0.75rem, env(safe-area-inset-right, 0px))',
+          }}
         >
           <p className="text-sm font-bold text-black dark:text-white">
             يوجد تحديث جديد{' '}
@@ -621,7 +717,11 @@ function AppShell() {
       {storageSaveFailed && (
         <div
           role="alert"
-          className="fixed inset-x-3 top-3 z-50 mx-auto flex max-w-md items-start gap-2 rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95"
+          className="fixed top-3 z-50 mx-auto flex max-w-md items-start gap-2 rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95"
+          style={{
+            left: 'max(0.75rem, env(safe-area-inset-left, 0px))',
+            right: 'max(0.75rem, env(safe-area-inset-right, 0px))',
+          }}
         >
           <p className="flex-1 text-xs leading-relaxed font-semibold text-black dark:text-white">
             تعذّر الحفظ على هذا الجهاز، فقد تضيع تغييراتك عند إعادة فتح

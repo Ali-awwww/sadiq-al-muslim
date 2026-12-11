@@ -76,9 +76,13 @@ describe('round3 3-1/3-2 - cacheAndDownloadAudio does not swallow failure', () =
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     }));
+    // (الجولة ٤، 2-7) بلا طلب تنزيل ملف (حفظ ألبوم) لا فحص
+    // وصول لكل سورة: الرفض عربي صريح وملخص الألبوم يعرض
+    // السبب العام («تعذّر حفظ… تحقق من الاتصال») بصدق، ولا
+    // يُدّعى حفظ أو تنزيل لم يحدث.
     await expect(
       cacheAndDownloadAudio(AUDIO_URL, '001.mp3', false)
-    ).rejects.toThrow(/تعذّر تنزيل الصوت/);
+    ).rejects.toThrow(/تعذّر حفظ السورة للاستماع دون اتصال/);
     expect(stores.get(AUDIO_CACHE_NAME)?.size ?? 0).toBe(0);
   });
 
@@ -187,7 +191,10 @@ describe('round3 3-5 - malformed cache is refetched, truncated SVG not served', 
     const good = {
       number: 1,
       name: 'الفاتحة',
-      ayahs: [{ number: 1, text: 'بسم الله', numberInSurah: 1 }],
+      englishName: 'Al-Faatiha',
+      revelationType: 'Meccan',
+      numberOfAyahs: 7,
+      ayahs: [{ number: 1, text: 'بسم الله', numberInSurah: 1, page: 1 }],
     };
     const fetchMock = vi.fn(async () => ({
       ok: true,

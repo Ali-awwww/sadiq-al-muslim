@@ -2,7 +2,7 @@
   "appId": "com.sadiqalmuslim.app",
   "appName": "صديق المسلم",
   "webDir": "dist",
-  "backgroundColor": "#0f766e",
+  "backgroundColor": "#ffffff",
   "server": {
     "androidScheme": "https"
   },

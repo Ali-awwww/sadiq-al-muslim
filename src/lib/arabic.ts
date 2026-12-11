@@ -59,9 +59,11 @@ export function cleanSurahName(name: string): string {
  * (ى ← ي) والتاء المربوطة (ة ← ه)، فيطابق بحث المستخدم غير
  * المشكّل («البقرة») الاسم المشكّل من المصدر («ٱلْبَقَرَةِ»).
  * يُطبَّق على طرفي المقارنة (نص البحث والاسم) لا على طرف واحد.
+ * (الجولة ٤، بقية §1) الأرقام العربية المشرقية تُحوَّل إلى
+ * لاتينية أيضاً، فبحث «٢» يطابق رقم السورة 2 كما يطابق «2».
  */
 export function normalizeArabicSearch(text: string): string {
-  return (text ?? '')
+  return toLatinDigits(text ?? '')
     .replace(/[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u0610-\u061A]/g, '')
     .replace(/[آأإٱ]/g, 'ا')
     .replace(/ؤ/g, 'و')

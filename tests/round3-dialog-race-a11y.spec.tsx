@@ -44,7 +44,7 @@ function DialogHarness() {
 describe('4-1 useDialogFocus', () => {
   afterEach(cleanup);
 
-  it('focuses the first focusable, traps Tab, Escape closes and restores focus', () => {
+  it('focuses the container first (2-6), traps Tab, Escape closes and restores focus', () => {
     render(<DialogHarness />);
     const opener = screen.getByRole('button', { name: 'افتح' });
     opener.focus();
@@ -52,10 +52,14 @@ describe('4-1 useDialogFocus', () => {
 
     const first = screen.getByRole('button', { name: 'الأول' });
     const last = screen.getByRole('button', { name: 'الأخير' });
-    expect(document.activeElement).toBe(first);
+    // الجولة ٤ (2-6): الحاوية/العنوان أولاً لا أول زر.
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+
+    // Shift+Tab from the container wraps to the last.
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
 
     // Tab from the last wraps to the first.
-    last.focus();
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(document.activeElement).toBe(first);
 
@@ -102,7 +106,7 @@ describe('4-1 useDialogFocus', () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it('OnboardingWizard: focus moves in and Escape skips', () => {
+  it('OnboardingWizard: focus moves in and Escape does not skip (2-5)', () => {
     const onSkip = vi.fn();
     render(
       <OnboardingWizard
@@ -121,8 +125,10 @@ describe('4-1 useDialogFocus', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'الإعداد الأولي' });
     expect(dialog.contains(document.activeElement)).toBe(true);
+    // الجولة ٤ (2-5): Escape لا ينهي المعالج نهائياً.
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onSkip).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'الإعداد الأولي' })).toBeTruthy();
   });
 });
 

@@ -131,7 +131,6 @@ export interface AudioContextValue {
   /** إرشاد لا خطأ (مثل «اضغط تشغيل لبدء الصوت» عند منع التشغيل
    *  التلقائي) — يُعرض بنمط عادي ويبقى زر التشغيل ظاهراً. */
   playbackHint: string | null;
-  currentTime: number;
   duration: number;
   activeAyahGlobalNumber: number | null;
   activeSurahNumber: number | null;
@@ -171,8 +170,6 @@ export interface AudioContextValue {
   setPlaybackSpeed: (speed: number) => void;
   /** لحظة انتهاء مؤقت النوم (epoch ms) أو null عند غيابه. */
   sleepTimerEndsAt: number | null;
-  /** المتبقي من مؤقت النوم بالمللي ثانية (0 عند غيابه). */
-  sleepTimerRemainingMs: number;
   /** يضبط مؤقت نوم بالدقائق، أو null للإلغاء. */
   setSleepTimer: (minutes: number | null) => void;
   /** إيقاف التلاوة عند نهاية السورة الحالية (175) بدل مؤقت الدقائق. */
@@ -200,7 +197,23 @@ export interface AudioContextValue {
   isSyncLoading: boolean;
 }
 
+/**
+ * قيم الزمن سريعة التغيّر (الجولة ٤، 3-1): موضع التلاوة يتحدث
+ * عدة مرات في الثانية مع كل timeupdate، والمتبقي من مؤقت النوم
+ * كل ثانية. كانتا في قيمة السياق الرئيسية فيُعاد رندر كل مستهلك
+ * (ومنهم AppShell والتبويب النشط كاملاً) طوال الاستماع. الآن في
+ * سياق منفصل لا يستهلكه إلا المشغّل المصغّر، وقيمة السياق
+ * الرئيسية لا تتغير إلا بتغيّر حقيقي (مسار/حالة/آية نشطة).
+ */
+export interface AudioTimeContextValue {
+  /** موضع التلاوة الحالي بالثواني. */
+  currentTime: number;
+  /** المتبقي من مؤقت النوم بالمللي ثانية (0 عند غيابه). */
+  sleepTimerRemainingMs: number;
+}
+
 const AudioContext = createContext<AudioContextValue | null>(null);
+const AudioTimeContext = createContext<AudioTimeContextValue | null>(null);
 
 export function AudioProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -1282,7 +1295,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       isStalled,
       error,
       playbackHint,
-      currentTime,
       duration,
       activeAyahGlobalNumber,
       activeSurahNumber,
@@ -1300,7 +1312,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       playbackSpeed,
       setPlaybackSpeed,
       sleepTimerEndsAt,
-      sleepTimerRemainingMs: sleepRemainingMs,
       setSleepTimer,
       sleepEndOfSurah,
       setSleepEndOfSurah,
@@ -1322,7 +1333,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       isStalled,
       error,
       playbackHint,
-      currentTime,
       duration,
       activeAyahGlobalNumber,
       activeSurahNumber,
@@ -1355,11 +1365,29 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
-  return <AudioContext.Provider value={value}>{children}</AudioContext.Provider>;
+  const timeValue = useMemo<AudioTimeContextValue>(
+    () => ({ currentTime, sleepTimerRemainingMs: sleepRemainingMs }),
+    [currentTime, sleepRemainingMs]
+  );
+
+  return (
+    <AudioContext.Provider value={value}>
+      <AudioTimeContext.Provider value={timeValue}>
+        {children}
+      </AudioTimeContext.Provider>
+    </AudioContext.Provider>
+  );
 }
 
 export function useAudio(): AudioContextValue {
   const ctx = useContext(AudioContext);
   if (!ctx) throw new Error('useAudio must be used within AudioProvider');
+  return ctx;
+}
+
+/** قيم الزمن سريعة التغيّر (3-1) — للمشغّل المصغّر فقط. */
+export function useAudioTime(): AudioTimeContextValue {
+  const ctx = useContext(AudioTimeContext);
+  if (!ctx) throw new Error('useAudioTime must be used within AudioProvider');
   return ctx;
 }

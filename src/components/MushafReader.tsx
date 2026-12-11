@@ -370,7 +370,30 @@ export function MushafReader({
     });
   }, [viewportSize]);
 
-  const zoomFactor = clampPageZoom(pageZoom) / 100;
+  // تكبير حي أثناء الإيماءة (الجولة ٤، 3-10): القرص والمنزلق
+  // يحدّثان العرض محلياً عند كل حركة، والحفظ (localStorage عبر
+  // onChangePageZoom) يحدث مرة عند انتهاء الإيماءة فقط — لا
+  // كتابة متزامنة عند كل pointermove على مسار إيماءة سلسة.
+  const [liveZoom, setLiveZoom] = useState<number | null>(null);
+  const liveZoomRef = useRef<number | null>(null);
+  const effectiveZoom = liveZoom ?? pageZoom;
+  const previewZoom = useCallback((zoom: number) => {
+    liveZoomRef.current = zoom;
+    setLiveZoom(zoom);
+  }, []);
+  const commitZoom = useCallback(
+    (zoom: number) => {
+      liveZoomRef.current = null;
+      setLiveZoom(null);
+      onChangePageZoom(zoom);
+    },
+    [onChangePageZoom]
+  );
+  const commitLiveZoom = useCallback(() => {
+    if (liveZoomRef.current !== null) commitZoom(liveZoomRef.current);
+  }, [commitZoom]);
+
+  const zoomFactor = clampPageZoom(effectiveZoom) / 100;
   const pageWidthPx = Math.round(layout.scaledWidth * zoomFactor);
   const pageHeightPx = Math.round(layout.scaledHeight * zoomFactor);
   const maxPanX = Math.max(0, (pageWidthPx - viewportSize.width) / 2);
@@ -549,6 +572,50 @@ export function MushafReader({
     }
   }, [storeSvgObjectUrl]);
 
+  // تدفئة/تحميل مسبق للصفحات المجاورة في وقت الخمول (الجولة ٤،
+  // 3-6): تحليل SVG المجاورين وجلب ±٢ كانا ينافسان حركة
+  // التقليب على الخيط الرئيسي. الآن يُجدولان بعد استقرار
+  // الصفحة الحالية (requestIdleCallback أو مهلة قصيرة)،
+  // ويُلغى جدول صفحة تجاوزها تقليب أحدث. (تخطي إعادة تطبيع
+  // النسخة المطبّعة نفسها داخل cache.ts — خارج ملكية هذا
+  // الجزء؛ موثّق في تقرير الجولة.)
+  const warmIdleHandleRef = useRef<number | null>(null);
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const scheduleAdjacentWarm = useCallback(
+    (page: number) => {
+      const ric = (
+        window as Window & {
+          requestIdleCallback?: (
+            cb: () => void,
+            opts?: { timeout: number }
+          ) => number;
+          cancelIdleCallback?: (id: number) => void;
+        }
+      ).requestIdleCallback;
+      const cic = (
+        window as Window & { cancelIdleCallback?: (id: number) => void }
+      ).cancelIdleCallback;
+      if (warmIdleHandleRef.current !== null) {
+        if (cic) cic(warmIdleHandleRef.current);
+        else clearTimeout(warmIdleHandleRef.current);
+        warmIdleHandleRef.current = null;
+      }
+      const run = () => {
+        warmIdleHandleRef.current = null;
+        if (currentPageRef.current !== page) return;
+        void warmPageObjectUrl(page - 1);
+        void warmPageObjectUrl(page + 1);
+        void preloadMushafSvg(page - 2);
+        void preloadMushafSvg(page + 2);
+      };
+      warmIdleHandleRef.current = ric
+        ? ric(run, { timeout: 1200 })
+        : window.setTimeout(run, 350);
+    },
+    [warmPageObjectUrl]
+  );
+
   const pruneDistantObjectUrls = useCallback((anchorPage: number) => {
     for (const [p, url] of svgObjectUrlMapRef.current.entries()) {
       if (Math.abs(p - anchorPage) > 4) {
@@ -569,10 +636,7 @@ export function MushafReader({
         setFromCache(true);
         setLoading(false);
         pruneDistantObjectUrls(page);
-        void warmPageObjectUrl(page - 1);
-        void warmPageObjectUrl(page + 1);
-        void preloadMushafSvg(page - 2);
-        void preloadMushafSvg(page + 2);
+        scheduleAdjacentWarm(page);
         return;
       }
 
@@ -587,11 +651,9 @@ export function MushafReader({
         setFromCache(res.fromCache);
         pruneDistantObjectUrls(page);
 
-        // Warm adjacent pages into memory + Cache API for instant zero-flicker swipes
-        void warmPageObjectUrl(page - 1);
-        void warmPageObjectUrl(page + 1);
-        void preloadMushafSvg(page - 2);
-        void preloadMushafSvg(page + 2);
+        // Warm adjacent pages into memory + Cache API for instant
+        // zero-flicker swipes — في وقت الخمول لا أثناء التقليب (3-6).
+        scheduleAdjacentWarm(page);
       } catch (err) {
         if (loadSeqRef.current !== seq) return;
         setPageSvgUrl(null);
@@ -607,7 +669,7 @@ export function MushafReader({
         }
       }
     },
-    [pruneDistantObjectUrls, warmPageObjectUrl, storeSvgObjectUrl]
+    [pruneDistantObjectUrls, scheduleAdjacentWarm, storeSvgObjectUrl]
   );
 
   useEffect(() => {
@@ -619,6 +681,14 @@ export function MushafReader({
     svgUrlsDisposedRef.current = false;
     return () => {
       svgUrlsDisposedRef.current = true;
+      if (warmIdleHandleRef.current !== null) {
+        const cic = (
+          window as Window & { cancelIdleCallback?: (id: number) => void }
+        ).cancelIdleCallback;
+        if (cic) cic(warmIdleHandleRef.current);
+        else clearTimeout(warmIdleHandleRef.current);
+        warmIdleHandleRef.current = null;
+      }
       if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
       if (enterTimerRef.current) clearTimeout(enterTimerRef.current);
       for (const url of svgObjectUrlMapRef.current.values()) {
@@ -972,7 +1042,7 @@ export function MushafReader({
               [e.pointerId, { x: e.clientX, y: e.clientY }],
             ]),
             startDist: dist,
-            startZoom: clampPageZoom(pageZoom),
+            startZoom: clampPageZoom(effectiveZoom),
           };
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -1015,7 +1085,7 @@ export function MushafReader({
       const pts = Array.from(pinch.pointers.values());
       if (pts.length >= 2) {
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        onChangePageZoom(computePinchZoom(pinch.startDist, dist, pinch.startZoom));
+        previewZoom(computePinchZoom(pinch.startDist, dist, pinch.startZoom));
       }
       return;
     }
@@ -1074,6 +1144,8 @@ export function MushafReader({
         if (pinchRef.current.pointers.size < 2) {
           pinchRef.current = null;
           dragStartRef.current = null;
+          // انتهت الإيماءة: حفظ واحد للتكبير النهائي (3-10).
+          commitLiveZoom();
         }
       }
       return;
@@ -1167,6 +1239,8 @@ export function MushafReader({
         if (pinchRef.current.pointers.size < 2) {
           pinchRef.current = null;
           dragStartRef.current = null;
+          // انتهت الإيماءة: حفظ واحد للتكبير النهائي (3-10).
+          commitLiveZoom();
         }
       }
       return;
@@ -1203,7 +1277,7 @@ export function MushafReader({
       (s) =>
         normalizeArabicSearch(s.name).includes(normalizedQ) ||
         s.englishName.toLowerCase().includes(q.toLowerCase()) ||
-        String(s.number) === q
+        String(s.number) === normalizedQ
     );
   }, [meta, surahFilter]);
 
@@ -1284,7 +1358,7 @@ export function MushafReader({
           audioGlobalAyah={activeAyahGlobalNumber}
           isAudioPlaying={isPlaying}
           hasActiveAudio={activeTrack !== null}
-          textSizePercent={pageZoom}
+          textSizePercent={effectiveZoom}
           baseFontSizePx={fontSize}
           tajweedEnabled={tajweedEnabled}
           isDark={isDark}
@@ -1333,9 +1407,9 @@ export function MushafReader({
           {loading && !pageSvgUrl ? (
             <div
               dir="rtl"
-              className="flex flex-col items-center justify-center gap-3 text-sm text-neutral-700"
+              className="flex flex-col items-center justify-center gap-3 text-sm text-neutral-700 dark:text-neutral-300"
             >
-              <Loader2 className="h-7 w-7 animate-spin text-black" />
+              <Loader2 className="h-7 w-7 animate-spin text-black dark:text-white" />
               <span role="status">جارٍ تحميل صفحة {toArabicDigits(currentPage)}...</span>
             </div>
           ) : error && !pageSvgUrl ? (
@@ -1343,7 +1417,7 @@ export function MushafReader({
               dir="rtl"
               className="flex flex-col items-center justify-center gap-4 px-6 text-center"
             >
-              <p className="text-sm font-medium text-neutral-800 max-w-sm">
+              <p className="text-sm font-medium text-neutral-800 dark:text-neutral-200 max-w-sm">
                 {error || 'تعذر تحميل صورة الصفحة'}
               </p>
               <button
@@ -1386,6 +1460,7 @@ export function MushafReader({
                           width={spreadPageWidthPx}
                           height={spreadPageHeightPx}
                           draggable={false}
+                          decoding="async"
                           style={{
                             width: `${spreadPageWidthPx}px`,
                             height: `${spreadPageHeightPx}px`,
@@ -1428,6 +1503,7 @@ export function MushafReader({
                     width={pageWidthPx}
                     height={pageHeightPx}
                     draggable={false}
+                          decoding="async"
                     style={{
                       width: `${pageWidthPx}px`,
                       height: `${pageHeightPx}px`,
@@ -1456,8 +1532,8 @@ export function MushafReader({
                 />
               )}
               {loading && pageSvgUrl && (
-                <div className="absolute inset-0 flex items-center justify-center bg-[#FAF6EC]/30 pointer-events-none">
-                  <Loader2 className="h-6 w-6 animate-spin text-black/50" />
+                <div className="absolute inset-0 flex items-center justify-center bg-[#FAF6EC]/30 dark:bg-[#14110c]/50 pointer-events-none">
+                  <Loader2 className="h-6 w-6 animate-spin text-black/60 dark:text-white/80" />
                 </div>
               )}
             </>
@@ -1474,13 +1550,12 @@ export function MushafReader({
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
-            className={`fixed left-3 right-3 z-30 flex justify-center pointer-events-none ${
-              isAudioOnDifferentPage
-                ? 'bottom-[212px]'
-                : activeTrack
-                  ? 'bottom-36'
-                  : 'bottom-[76px]'
-            }`}
+            className="fixed left-3 right-3 z-30 flex justify-center pointer-events-none"
+            style={{
+              bottom: isAudioOnDifferentPage
+                ? 'calc(var(--sadiq-bottom-chrome-height) + 80px)'
+                : 'calc(var(--sadiq-bottom-chrome-height) + 12px)',
+            }}
           >
             <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-neutral-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md dark:border-neutral-800 dark:bg-black/95">
               <button
@@ -1511,7 +1586,8 @@ export function MushafReader({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
-          className="fixed bottom-[150px] left-3 right-3 z-30 flex justify-center pointer-events-none"
+          className="fixed left-3 right-3 z-30 flex justify-center pointer-events-none"
+          style={{ bottom: 'calc(var(--sadiq-bottom-chrome-height) + 18px)' }}
         >
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-neutral-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md dark:border-neutral-800 dark:bg-black/95">
             <button
@@ -1558,7 +1634,7 @@ export function MushafReader({
             role="dialog"
             aria-modal="true"
             aria-label="قائمة الصفحة"
-            className="flex w-full max-w-md flex-col rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl"
+            className="flex w-full max-w-md max-h-[92dvh] flex-col overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
@@ -1654,7 +1730,7 @@ export function MushafReader({
                   {textMode ? 'حجم النص' : 'حجم عرض الصفحة'}
                 </span>
                 <span className="text-xs text-neutral-600 dark:text-neutral-300">
-                  {toArabicDigits(pageZoom)}٪
+                  {toArabicDigits(effectiveZoom)}٪
                 </span>
               </button>
 
@@ -2196,13 +2272,13 @@ export function MushafReader({
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span>{textMode ? 'حجم الخط' : 'العرض'}</span>
-                <span className="tabular-nums">{toArabicDigits(pageZoom)}٪</span>
+                <span className="tabular-nums">{toArabicDigits(effectiveZoom)}٪</span>
               </div>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   aria-label={textMode ? 'تصغير حجم النص' : 'تصغير عرض الصفحة'}
-                  onClick={() => onChangePageZoom(Math.max(60, pageZoom - 10))}
+                  onClick={() => commitZoom(Math.max(60, effectiveZoom - 10))}
                   className="flex h-10 w-12 items-center justify-center rounded-xl border border-neutral-200 text-black dark:border-neutral-800 dark:text-white"
                 >
                   <ZoomOut className="h-4 w-4" />
@@ -2210,17 +2286,21 @@ export function MushafReader({
                 <input
                   type="range"
                   aria-label={textMode ? 'نسبة حجم النص' : 'نسبة عرض الصفحة'}
+                  aria-valuetext={`${toArabicDigits(effectiveZoom)} بالمئة`}
                   min={60}
                   max={130}
                   step={5}
-                  value={pageZoom}
-                  onChange={(e) => onChangePageZoom(Number(e.target.value))}
+                  value={effectiveZoom}
+                  onChange={(e) => previewZoom(Number(e.target.value))}
+                  onPointerUp={commitLiveZoom}
+                  onKeyUp={commitLiveZoom}
+                  onBlur={commitLiveZoom}
                   className="flex-1 accent-black dark:accent-white"
                 />
                 <button
                   type="button"
                   aria-label={textMode ? 'تكبير حجم النص' : 'تكبير عرض الصفحة'}
-                  onClick={() => onChangePageZoom(Math.min(130, pageZoom + 10))}
+                  onClick={() => commitZoom(Math.min(130, effectiveZoom + 10))}
                   className="flex h-10 w-12 items-center justify-center rounded-xl border border-neutral-200 text-black dark:border-neutral-800 dark:text-white"
                 >
                   <ZoomIn className="h-4 w-4" />
@@ -2229,7 +2309,7 @@ export function MushafReader({
               <div className="flex justify-center">
                 <button
                   type="button"
-                  onClick={() => onChangePageZoom(100)}
+                  onClick={() => commitZoom(100)}
                   className="inline-flex min-h-[40px] items-center px-2 text-xs font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
                 >
                   إعادة الضبط (١٠٠٪)

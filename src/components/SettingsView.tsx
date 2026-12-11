@@ -61,8 +61,12 @@ export function SettingsView({
     unknown
   > | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const importDialogRef = useDialogFocus(pendingImport !== null, () =>
-    setPendingImport(null)
+  // تأكيد مدمّر (الجولة ٤، 2-2): التركيز الأولي على «إلغاء»
+  // الموسوم data-dialog-safe لا على «نعم، استورد».
+  const importDialogRef = useDialogFocus(
+    pendingImport !== null,
+    () => setPendingImport(null),
+    { initialFocus: 'safe' }
   );
 
   const refreshStats = useCallback(async () => {
@@ -247,6 +251,7 @@ export function SettingsView({
           <input
             type="range"
             aria-label="حجم خط المصحف"
+            aria-valuetext={`${toArabicDigits(settings.fontSize)} بكسل`}
             min={18}
             max={38}
             step={1}
@@ -556,6 +561,7 @@ export function SettingsView({
         >
           <div
             ref={importDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="تأكيد استيراد النسخة الاحتياطية"
@@ -579,6 +585,7 @@ export function SettingsView({
               </button>
               <button
                 type="button"
+                data-dialog-safe
                 onClick={() => setPendingImport(null)}
                 className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 px-4 text-sm font-bold text-black dark:border-neutral-700 dark:text-white"
               >

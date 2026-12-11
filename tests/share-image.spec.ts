@@ -165,8 +165,8 @@ describe('shareAyahAsImage', () => {
     }
   });
 
-  it('calls navigator.share with file sadiq-ayah-7.png, type image/png, and correct title & text when canShare is supported', async () => {
-    await shareAyahAsImage({
+  it('calls navigator.share with file sadiq-ayah-الفاتحة-7.png (surah in name, round4 3-13), type image/png, and correct title & text when canShare is supported', async () => {
+    const result = await shareAyahAsImage({
       ayahText: 'صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ',
       surahName: 'الفاتحة',
       ayahNumber: 7,
@@ -186,14 +186,16 @@ describe('shareAyahAsImage', () => {
     // Verify file properties
     expect(sharePayload.files).toHaveLength(1);
     const sharedFile = sharePayload.files[0];
-    expect(sharedFile.name).toBe('sadiq-ayah-7.png');
+    expect(sharedFile.name).toBe('sadiq-ayah-الفاتحة-7.png');
     expect(sharedFile.type).toBe('image/png');
+    // النتيجة الفعلية تُبلَّغ للشاشة (round4 3-2).
+    expect(result).toBe('shared');
   });
 
-  it('falls back to browser anchor download with file name sadiq-ayah-7.png when canShare is absent or false', async () => {
+  it('falls back to browser anchor download with file name sadiq-ayah-الفاتحة-7.png when canShare is absent or false', async () => {
     canShareMock.mockReturnValue(false);
 
-    await shareAyahAsImage({
+    const result = await shareAyahAsImage({
       ayahText: 'صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ',
       surahName: 'الفاتحة',
       ayahNumber: 7,
@@ -204,8 +206,41 @@ describe('shareAyahAsImage', () => {
     expect(createdAnchors.length).toBeGreaterThanOrEqual(1);
 
     const anchor = createdAnchors[createdAnchors.length - 1];
-    expect(anchor.download).toBe('sadiq-ayah-7.png');
+    expect(anchor.download).toBe('sadiq-ayah-الفاتحة-7.png');
     expect(anchor.click).toHaveBeenCalled();
+    expect(result).toBe('downloaded');
+  });
+
+  it('(round4 3-2) in native WebView without file-share support it throws honestly and never anchor-downloads', async () => {
+    canShareMock.mockReturnValue(false);
+    (globalThis as any).window = {
+      Capacitor: { isNativePlatform: () => true },
+    };
+    try {
+      await expect(
+        shareAyahAsImage({
+          ayahText: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',
+          surahName: 'الفاتحة',
+          ayahNumber: 2,
+          darkMode: false,
+        })
+      ).rejects.toThrow(/غير مدعومة على هذا الجهاز/);
+      expect(createdAnchors).toHaveLength(0);
+    } finally {
+      delete (globalThis as any).window;
+    }
+  });
+
+  it('(round4 3-13) surahNumber, when provided, is used in the file name', async () => {
+    await shareAyahAsImage({
+      ayahText: 'الٓمٓ',
+      surahName: 'البقرة',
+      ayahNumber: 1,
+      surahNumber: 2,
+      darkMode: false,
+    });
+    const sharePayload = shareMock.mock.calls[shareMock.mock.calls.length - 1][0];
+    expect(sharePayload.files[0].name).toBe('sadiq-ayah-2-1.png');
   });
 
   it('uses 1080 canvas width, height >= 900, and verifies light/dark background colors', async () => {
@@ -244,7 +279,7 @@ describe('shareAyahAsImage', () => {
     abort.name = 'AbortError';
     shareMock.mockRejectedValue(abort);
 
-    await shareAyahAsImage({
+    const result = await shareAyahAsImage({
       ayahText: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',
       surahName: 'الفاتحة',
       ayahNumber: 2,
@@ -253,6 +288,8 @@ describe('shareAyahAsImage', () => {
 
     expect(shareMock).toHaveBeenCalledTimes(1);
     expect(createdAnchors).toHaveLength(0);
+    // الإلغاء يُبلَّغ إلغاءً لا نجاحاً (round4 3-2).
+    expect(result).toBe('cancelled');
   });
 
   it('(round3 4-12) diacritised «سُورَةُ ٱلْفَاتِحَةِ» is not duplicated', async () => {

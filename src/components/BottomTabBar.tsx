@@ -1,4 +1,5 @@
 import { BookOpen, BookOpenText, CheckCircle2, Headphones, Settings } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import type { AppTab } from '../types/quran';
 
 interface BottomTabBarProps {
@@ -15,12 +16,33 @@ const TABS: Array<{ id: AppTab; label: string; icon: typeof BookOpen }> = [
 ];
 
 export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps) {
+  // الارتفاع الفعلي يُنشر في --sadiq-tabbar-height (3-7) فلا
+  // تنكسر إزاحات المشغّل/المحتوى عند كبر خط النظام ولفّ
+  // التسميات. لا يُصفَّر عند الإخفاء (وضع المصحف الغامر):
+  // المشغّل يبقى فوق موضع الشريط كما كان.
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const publish = () =>
+      document.documentElement.style.setProperty(
+        '--sadiq-tabbar-height',
+        `${el.offsetHeight}px`
+      );
+    publish();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <nav
+      ref={navRef}
       aria-label="التنقل الرئيسي"
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 pb-safe"
     >
-      <div className="mx-auto grid max-w-4xl grid-cols-5 items-center h-15">
+      <div className="px-safe-inline mx-auto grid min-h-15 max-w-4xl grid-cols-5 items-center">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -37,7 +59,7 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps) {
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" strokeWidth={isActive ? 2.4 : 1.7} />
-              <span className="text-[10px] sm:text-[11px] leading-tight whitespace-nowrap truncate max-w-full">
+              <span className="max-w-full text-center text-[0.625rem] leading-tight sm:text-[0.6875rem]">
                 {tab.label}
               </span>
             </button>

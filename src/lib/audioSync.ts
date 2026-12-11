@@ -1,4 +1,5 @@
 import { resolvePageFromMeta } from './arabic';
+import { fetchWithTimeout } from './fetchTimeout';
 import { idbGet, idbSet } from './cache';
 import type { QuranMeta } from '../types/quran';
 
@@ -52,28 +53,14 @@ const memoryTimingsCache = new Map<string, TimingsMemoryEntry>();
 
 const TIMINGS_FETCH_TIMEOUT_MS = 30000;
 
-/** مهلة جلب توقيتات الآيات بالمللي ثانية (30 ثانية، نمط api.ts). */
+/** مهلة جلب توقيتات الآيات بالمللي ثانية (٣٠ ثانية تجمّد). */
 export const AYAT_TIMINGS_TIMEOUT_MS = TIMINGS_FETCH_TIMEOUT_MS;
 
-/**
- * fetch بمهلة 30 ثانية (نمط api.ts / cache.ts) — يرمي خطأ عند انتهاء
- * المهلة بدل التعليق إلى الأبد على الاتصالات البطيئة؛ المتصل يعامل
- * المهلة كتوقيتات فارغة فيُطبَّق بديل الأوزان فوراً.
- */
-async function fetchTimingsWithTimeout(url: string): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TIMINGS_FETCH_TIMEOUT_MS);
-  try {
-    return await fetch(url, { signal: controller.signal });
-  } catch (err) {
-    if ((err as Error)?.name === 'AbortError') {
-      throw new Error('انتهت مهلة الاتصال بالخادم (30 ثانية)');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
+// الجلب عبر وحدة المهلة الموحّدة (الجولة ٤، 4-11): النسخة
+// المحلية السابقة كانت تمسح المؤقّت عند وصول الترويسات فتترك
+// قراءة جسم التوقيتات خارج المهلة — الآن مهلة التجمّد تشمل
+// الجسم، والمتصل يعامل المهلة كتوقيتات فارغة فيُطبَّق بديل
+// الأوزان فوراً.
 
 export function parseTimingPageNumber(pageVal: unknown): number | null {
   if (typeof pageVal === 'number' && Number.isFinite(pageVal)) {
@@ -149,8 +136,10 @@ export async function fetchSurahAyahTimings(
   }
 
   try {
-    const res = await fetchTimingsWithTimeout(
-      `${MP3QURAN_AYAT_TIMING_URL}?surah=${safeSurah}&read=${safeMoshafId}`
+    const res = await fetchWithTimeout(
+      `${MP3QURAN_AYAT_TIMING_URL}?surah=${safeSurah}&read=${safeMoshafId}`,
+      undefined,
+      TIMINGS_FETCH_TIMEOUT_MS
     );
     if (!res.ok) return [];
     const json: unknown = await res.json();

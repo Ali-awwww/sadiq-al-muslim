@@ -1,66 +1,11 @@
+import { fetchWithTimeout } from './fetchTimeout';
+
 const DB_NAME = 'sadiq-al-muslim-db';
 const STORE_NAME = 'kv';
 const DB_VERSION = 2;
 export const AUDIO_CACHE_NAME = 'sadiq-audio-v1';
 export const MUSHAF_SVG_CACHE_NAME = 'sadiq-mushaf-svg-v2';
 export const ALFURQAN_SVG_PAGE_BASE = 'https://alfurqan.online/api/v1/quran-text/page';
-
-const FETCH_TIMEOUT_MS = 30000;
-
-/**
- * fetch بمهلة 30 ثانية تشمل قراءة الجسم (الجولة ٣، 3-6؛ نظير
- * api.ts — لا استيراد منه تجنباً لدورة api↔cache): المؤقّت لا
- * يُمسح عند وصول الترويسات بل عند انتهاء قراءة الجسم، فجسم
- * SVG متجمد يُلغى بالمهلة بدل تعليق التحميل بلا نهاية.
- */
-async function fetchWithTimeout(
-  url: string,
-  timeoutMs: number = FETCH_TIMEOUT_MS
-): Promise<Response> {
-  const controller = new AbortController();
-  let timedOut = false;
-  const timeoutId = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const timeoutError = () =>
-    new Error(`انتهت مهلة الاتصال بالخادم (${Math.round(timeoutMs / 1000)} ثانية)`);
-
-  let response: Response;
-  try {
-    response = await fetch(url, { signal: controller.signal });
-  } catch (err) {
-    clearTimeout(timeoutId);
-    if (timedOut && (err as Error)?.name === 'AbortError') throw timeoutError();
-    throw err;
-  }
-
-  const bodyMethods = ['json', 'text', 'blob', 'arrayBuffer', 'formData'] as const;
-  for (const method of bodyMethods) {
-    const original = response[method];
-    if (typeof original !== 'function') continue;
-    try {
-      (response as unknown as Record<string, unknown>)[method] = async () => {
-        try {
-          return await original.call(response);
-        } catch (err) {
-          if (timedOut && (err as Error)?.name === 'AbortError') {
-            throw timeoutError();
-          }
-          throw err;
-        } finally {
-          clearTimeout(timeoutId);
-        }
-      };
-    } catch {
-      // ردّ غير قابل للتعديل — المؤقّت يبقى حياً حتى مهلته.
-    }
-  }
-  if (!response.body && typeof response.text !== 'function') {
-    clearTimeout(timeoutId);
-  }
-  return response;
-}
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -854,7 +799,12 @@ function computeSvgContentBBox(
  * margin. Falls back to the original SVG unchanged if no valid content box
  * can be computed.
  */
+const SVG_NORMALIZED_MARKER = '<!--sadiq-normalized-->';
+
 export function normalizeMushafSvgViewBox(svgText: string): string {
+  // ختم المعالجة (الجولة ٤، 3-6): النسخة المخزنة المطبّعة تحمل
+  // العلامة فلا يُعاد مسح كل مساراتها عند كل تقليب.
+  if (svgText.includes(SVG_NORMALIZED_MARKER)) return svgText;
   try {
     const svgOpenMatch = svgText.match(/<svg\b[^>]*>/);
     if (!svgOpenMatch) return svgText;
@@ -916,7 +866,10 @@ export function normalizeMushafSvgViewBox(svgText: string): string {
       /\bviewBox\s*=\s*(?:"[^"]*"|'[^']*')/,
       `viewBox="${newViewBox}"`
     );
-    return svgText.replace(svgOpenMatch[0], updatedSvgOpen);
+    return svgText.replace(
+      svgOpenMatch[0],
+      updatedSvgOpen + SVG_NORMALIZED_MARKER
+    );
   } catch {
     return svgText;
   }
@@ -1096,6 +1049,70 @@ export async function getCachedAudioObjectUrl(url: string): Promise<string | nul
 const AUDIO_STALL_TIMEOUT_MS = 60000;
 
 /**
+ * هل نعمل داخل WebView أندرويد الأصلي (Capacitor)؟ هناك لا يحفظ
+ * `<a download>` شيئاً (أثبته البند 166 في النسخة الاحتياطية)،
+ * فلا يجوز عدّ إطلاقه «تنزيلاً ناجحاً» (الجولة ٤، 3-2).
+ */
+function isNativeWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  const c = (
+    window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean };
+    }
+  ).Capacitor;
+  return Boolean(
+    c && typeof c.isNativePlatform === 'function' && c.isNativePlatform()
+  );
+}
+
+/**
+ * تحقق صادق من وصول خادم الصوت بملف صالح (الجولة ٤، 2-7): فحص
+ * `no-cors` السابق كان يحلّ وعدَه لأي ردّ (404/500 صفحة خطأ
+ * opaque) فيُعدّ وصولاً ويُنزَّل ملف الخطأ بادعاء النجاح. عنصر
+ * <audio> لا يحتاج CORS ويطلق `error` عند 404/500 أو محتوى غير
+ * صوتي، و`loadedmetadata` عند ملف صوتي حقيقي — فالحكم مبني على
+ * صلاحية الملف لا على مجرد ردّ الخادم. مهلة مقيدة وإلغاء محترم.
+ */
+async function verifyAudioReachable(
+  url: string,
+  signal: AbortSignal,
+  timeoutMs: number
+): Promise<boolean> {
+  if (typeof Audio === 'undefined') return false;
+  return new Promise<boolean>((resolve) => {
+    const audio = new Audio();
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      audio.removeAttribute('src');
+      try {
+        audio.load();
+      } catch {
+        // الهدف قطع الاتصال المعلّق فقط.
+      }
+      resolve(ok);
+    };
+    const onAbort = () => finish(false);
+    timer = setTimeout(() => finish(false), Math.min(timeoutMs, 15_000));
+    audio.preload = 'metadata';
+    audio.addEventListener('loadedmetadata', () => finish(true), {
+      once: true,
+    });
+    audio.addEventListener('error', () => finish(false), { once: true });
+    if (signal.aborted) {
+      finish(false);
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    audio.src = url;
+  });
+}
+
+/**
  * يحفظ صوت سورة للاستماع دون اتصال و/أو ينزّله ملفاً.
  * (الجولة ٣، 3-1/3-2/3-6) كان يبتلع كل خطأ غير الإلغاء فيُعرض
  * تنزيل ألبوم فاشل مكتملاً، وكان الرد opaque (حجب CORS) يُحفظ
@@ -1144,6 +1161,30 @@ export async function cacheAndDownloadAudio(
     if (timedOut) throw timeoutError();
   };
 
+  // سباق وعدٍ لا يقبل إشارة إلغاء (فتح الكاش/حفظه) مع الإلغاء
+  // ومهلة التجمّد (الجولة ٤، 2-10): المؤقّت يُطفئ controller
+  // فيُرفض السباق بدل تعليق الحفظ بلا مهلة.
+  const raceWithAbort = <T,>(promise: Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      if (controller.signal.aborted) {
+        reject(controller.signal.reason ?? new Error('aborted'));
+        return;
+      }
+      const onAbort = () =>
+        reject(controller.signal.reason ?? new Error('aborted'));
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      promise.then(
+        (value) => {
+          controller.signal.removeEventListener('abort', onAbort);
+          resolve(value);
+        },
+        (err: unknown) => {
+          controller.signal.removeEventListener('abort', onAbort);
+          reject(err);
+        }
+      );
+    });
+
   const triggerAnchorDownload = (href: string, revokeAfter = false) => {
     const a = document.createElement('a');
     a.href = href;
@@ -1155,15 +1196,31 @@ export async function cacheAndDownloadAudio(
     if (revokeAfter) setTimeout(() => URL.revokeObjectURL(href), 5000);
   };
 
-  // خادم يصل لكنه يحجب CORS: الصوت لا يُحفظ للتشغيل دون اتصال
-  // (opaque)، لكن تنزيل الملف عبر المتصفح ممكن عند الطلب.
-  const corsBlockedResult = (): { cached: boolean; downloaded: boolean } => {
-    if (triggerBrowserDownload) {
-      triggerAnchorDownload(url);
-      return { cached: false, downloaded: true };
+  // خادم يحجب CORS: الصوت لا يُحفظ للتشغيل دون اتصال (opaque).
+  // تنزيل الملف عبر المتصفح ممكن عند الطلب بشرطين صادقين
+  // (الجولة ٤، 2-7 و3-2): التحقق أن الرابط ملف صوتي صالح فعلاً
+  // (لا صفحة خطأ 404/500)، وألا نكون في WebView الأصلي حيث لا
+  // يحفظ <a download> شيئاً فلا ندّعي تنزيلاً لم يحدث.
+  const corsBlockedResult = async (
+    alreadyVerified = false
+  ): Promise<{ cached: boolean; downloaded: boolean }> => {
+    if (triggerBrowserDownload && !isNativeWebView()) {
+      const reachable =
+        alreadyVerified ||
+        (await verifyAudioReachable(url, controller.signal, timeoutMs));
+      throwIfAbortedOrTimedOut(new Error('aborted'));
+      if (reachable) {
+        triggerAnchorDownload(url);
+        return { cached: false, downloaded: true };
+      }
+      throw new Error(
+        'تعذّر تنزيل الصوت — لم يصل خادم القارئ بملف صوتي صالح، تحقق من الاتصال وحاول مجدداً'
+      );
     }
     throw new Error(
-      'تعذّر حفظ السورة للاستماع دون اتصال — خادم القارئ لا يسمح بحفظ الصوت داخل التطبيق'
+      triggerBrowserDownload
+        ? 'تعذّر حفظ السورة للاستماع دون اتصال — خادم القارئ لا يسمح بحفظ الصوت داخل التطبيق، وتنزيل الملف غير متاح داخل التطبيق'
+        : 'تعذّر حفظ السورة للاستماع دون اتصال — خادم القارئ لا يسمح بحفظ الصوت داخل التطبيق'
     );
   };
 
@@ -1207,28 +1264,58 @@ export async function cacheAndDownloadAudio(
     let cached = false;
     let downloaded = false;
     if (typeof caches !== 'undefined') {
+      // الحفظ نفسه داخل مهلة التجمّد والإلغاء (الجولة ٤، 2-10):
+      // كان المؤقّت يُطفأ قبل cache.put فتعليق التخزين يعلّق
+      // الحفظ بلا مهلة والإلغاء أثناءه لا يمنع إتمامه.
+      let putPromise: Promise<void> | null = null;
       try {
-        const cache = await caches.open(AUDIO_CACHE_NAME);
-        await cache.put(
+        if (controller.signal.aborted) {
+          throw controller.signal.reason ?? new Error('aborted');
+        }
+        armStallTimer();
+        const cache = await raceWithAbort(caches.open(AUDIO_CACHE_NAME));
+        putPromise = cache.put(
           url,
           new Response(blob, {
             status: 200,
             headers: { 'Content-Type': blob.type || 'audio/mpeg' },
           })
         );
+        await raceWithAbort(putPromise);
         cached = true;
       } catch (err) {
-        throwIfAbortedOrTimedOut(err);
-        // فشل الحفظ وحده (امتلاء مثلاً) لا يُفشل تنزيلاً ناجحاً.
+        if (putPromise && (signal?.aborted || timedOut)) {
+          // Cache API لا يقبل إلغاءً: إن اكتمل الحفظ المتأخر بعد
+          // الإلغاء/المهلة يُحذف إدخاله حتى لا يبقى «محفوظاً»
+          // خلاف قصد الإلغاء أو حكم المهلة.
+          void putPromise
+            .then(async () => {
+              const cache = await caches.open(AUDIO_CACHE_NAME);
+              await cache.delete(url);
+            })
+            .catch(() => {
+              // الحذف التنظيفي أفضل جهد فقط.
+            });
+        }
+        if (signal?.aborted) throw signal.reason ?? err;
+        if (timedOut && !triggerBrowserDownload) throw timeoutError();
+        // فشل الحفظ وحده (امتلاء/مهلة حفظ مثلاً) لا يُفشل
+        // تنزيل ملف ناجحاً؛ وغياب الاثنين يُرمى أدناه بصدق.
+      } finally {
+        disarmStallTimer();
       }
     }
-    if (triggerBrowserDownload) {
+    // في WebView الأصلي لا يحفظ <a download> شيئاً (3-2) فلا
+    // يُطلق ولا يُعدّ تنزيلاً؛ الحفظ داخل التطبيق هو الطريق.
+    if (triggerBrowserDownload && !isNativeWebView()) {
       triggerAnchorDownload(URL.createObjectURL(blob), true);
       downloaded = true;
     }
     if (!cached && !downloaded) {
       throw new Error(
-        'تعذّر حفظ السورة للاستماع دون اتصال — التخزين المؤقت غير متاح أو ممتلئ'
+        triggerBrowserDownload && isNativeWebView()
+          ? 'تعذّر حفظ السورة للاستماع دون اتصال — التخزين المؤقت غير متاح أو ممتلئ، وتنزيل الملف غير متاح داخل التطبيق'
+          : 'تعذّر حفظ السورة للاستماع دون اتصال — التخزين المؤقت غير متاح أو ممتلئ'
       );
     }
     return { cached, downloaded };
@@ -1237,19 +1324,25 @@ export async function cacheAndDownloadAudio(
     // أخطاء عربية صريحة أعلاه (HTTP/فارغ/تخزين) لا fallback لها.
     if (err instanceof Error && /[\u0600-\u06FF]/.test(err.message)) throw err;
 
-    // فشل شبكة/CORS: فحص وصول no-cors يميّز حجب CORS (الخادم
-    // يصل — تنزيل ملف ممكن، حفظ دون اتصال لا) من انقطاع فعلي.
-    try {
-      armStallTimer();
-      await fetch(url, { mode: 'no-cors', signal: controller.signal });
-      disarmStallTimer();
-    } catch (probeErr) {
-      throwIfAbortedOrTimedOut(probeErr);
+    // فشل شبكة/CORS: تحقق صوتي يميّز حجب CORS (الملف صالح
+    // ويصل — تنزيل ملف ممكن، حفظ دون اتصال لا) من انقطاع فعلي
+    // أو صفحة خطأ 404/500 (الجولة ٤، 2-7: فحص no-cors السابق
+    // كان يعدّ أي ردّ وصولاً). بلا طلب تنزيل ملف (حفظ ألبوم)
+    // النتيجة رفضٌ في الحالين وملخص الألبوم يعرض السبب العام
+    // بصدق، فلا فحص إضافياً لكل سورة.
+    if (!triggerBrowserDownload) return corsBlockedResult(true);
+    const reachable = await verifyAudioReachable(
+      url,
+      controller.signal,
+      timeoutMs
+    );
+    throwIfAbortedOrTimedOut(err);
+    if (!reachable) {
       throw new Error(
         'تعذّر تنزيل الصوت — تحقق من الاتصال بالإنترنت وحاول مجدداً'
       );
     }
-    return corsBlockedResult();
+    return corsBlockedResult(true);
   } finally {
     cleanup();
   }

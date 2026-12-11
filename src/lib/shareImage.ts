@@ -5,6 +5,30 @@ interface ShareAyahOptions {
   surahName: string;
   ayahNumber: number;
   darkMode: boolean;
+  /** رقم السورة إن توفر لدى المتصل — يدخل اسم الملف (3-13). */
+  surahNumber?: number;
+}
+
+/**
+ * نتيجة مشاركة صورة الآية الفعلية (الجولة ٤، 3-2): على الشاشات
+ * أن تبني رسالتها على هذه النتيجة لا أن تدّعي «نُزّلت إلى جهازك»
+ * دائماً. غياب دعم المشاركة داخل WebView الأصلي يُرمى خطأً
+ * عربياً بدل نتيجة، لأن بديل <a download> لا يحفظ شيئاً هناك.
+ */
+export type ShareAyahResult = 'shared' | 'downloaded' | 'cancelled';
+
+/** داخل WebView أندرويد الأصلي (Capacitor)؟ هناك لا يحفظ
+ * `<a download>` شيئاً، فلا يُلجأ إليه ولا يُدّعى نجاحه. */
+function isNativeWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  const c = (
+    window as unknown as {
+      Capacitor?: { isNativePlatform?: () => boolean };
+    }
+  ).Capacitor;
+  return Boolean(
+    c && typeof c.isNativePlatform === 'function' && c.isNativePlatform()
+  );
 }
 
 export function wrapArabicLines(
@@ -35,7 +59,8 @@ export async function shareAyahAsImage({
   surahName,
   ayahNumber,
   darkMode,
-}: ShareAyahOptions): Promise<void> {
+  surahNumber,
+}: ShareAyahOptions): Promise<ShareAyahResult> {
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
@@ -119,33 +144,64 @@ export async function shareAyahAsImage({
   const cleanSurah = `سورة ${cleanSurahName(surahName) || surahName}`;
   ctx.fillText(`${cleanSurah} · الآية ${toArabicDigits(ayahNumber)}`, width / 2, refY);
 
-  return new Promise((resolve, reject) => {
+  return new Promise<ShareAyahResult>((resolve, reject) => {
     canvas.toBlob(async (blob) => {
-      if (!blob) {
-        reject(new Error('فشل تصدير الصورة'));
-        return;
-      }
-      const filename = `sadiq-ayah-${ayahNumber}.png`;
-      const file = new File([blob], filename, { type: 'image/png' });
-
-      let shared = false;
-      let cancelled = false;
-      if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            title: 'آية من القرآن الكريم',
-            text: `سورة ${cleanSurahName(surahName)} · الآية ${toArabicDigits(ayahNumber)}`,
-            files: [file],
-          });
-          shared = true;
-        } catch (err: any) {
-          // (الجولة ٣، 3-15) إلغاء المستخدم للمشاركة لا ينزّل
-          // الملف رغم إلغائه — خلاف أي فشل آخر يرجع للتنزيل.
-          if (err?.name === 'AbortError') cancelled = true;
+      try {
+        if (!blob) {
+          reject(new Error('فشل تصدير الصورة'));
+          return;
         }
-      }
+        // اسم الملف يحمل السورة والآية معاً (الجولة ٤، 3-13):
+        // كان برقم الآية وحده فتتصادم آيات بنفس الرقم من سور
+        // مختلفة وتكتب فوق بعضها. رقم السورة إن مرّره المتصل،
+        // وإلا اسمها منظّفاً من التشكيل والرموز.
+        const surahSlug =
+          surahNumber !== undefined
+            ? String(surahNumber)
+            : cleanSurahName(surahName)
+                .replace(/[\u064B-\u065F\u0670]/g, '')
+                .replace(/[^\u0600-\u06FFa-zA-Z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '') || 'surah';
+        const filename = `sadiq-ayah-${surahSlug}-${ayahNumber}.png`;
+        const file = new File([blob], filename, { type: 'image/png' });
 
-      if (!shared && !cancelled) {
+        if (
+          typeof navigator !== 'undefined' &&
+          navigator.canShare &&
+          navigator.canShare({ files: [file] })
+        ) {
+          try {
+            await navigator.share({
+              title: 'آية من القرآن الكريم',
+              text: `سورة ${cleanSurahName(surahName)} · الآية ${toArabicDigits(ayahNumber)}`,
+              files: [file],
+            });
+            resolve('shared');
+            return;
+          } catch (err: any) {
+            // (الجولة ٣، 3-15) إلغاء المستخدم للمشاركة لا ينزّل
+            // الملف رغم إلغائه، ويُبلَّغ إلغاءً لا نجاحاً (3-2).
+            if (err?.name === 'AbortError') {
+              resolve('cancelled');
+              return;
+            }
+            // فشل آخر: في المتصفح نرجع للتنزيل، وفي WebView
+            // الأصلي لا بديل صادقاً فيُرمى أدناه.
+          }
+        }
+
+        if (isNativeWebView()) {
+          // <a download> لا يحفظ شيئاً في WebView أندرويد (3-2):
+          // لا نطلقه ولا ندّعي «نُزّلت إلى جهازك» — خطأ عربي
+          // صريح تعرضه الشاشة كما هو.
+          reject(
+            new Error(
+              'مشاركة صورة الآية غير مدعومة على هذا الجهاز حالياً، فلم تُحفظ الصورة'
+            )
+          );
+          return;
+        }
+
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -154,8 +210,10 @@ export async function shareAyahAsImage({
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
+        resolve('downloaded');
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('فشل تصدير الصورة'));
       }
-      resolve();
     }, 'image/png');
   });
 }

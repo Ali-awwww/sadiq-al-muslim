@@ -149,16 +149,6 @@ export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
 }
 
 /**
- * يجلب أحدث إصدار ويرجعه فقط إذا كان أحدث من الإصدار الحالي،
- * و null في غير ذلك أو عند أي فشل — بصمت دائماً.
- */
-export async function fetchLatestUpdate(): Promise<UpdateInfo | null> {
-  const latest = await fetchLatestRelease();
-  if (!latest || !isNewerVersion(latest.version, CURRENT_VERSION)) return null;
-  return latest;
-}
-
-/**
  * الفحص التلقائي عند فتح التطبيق: مرة واحدة في اليوم كحد أقصى
  * للفحوص الناجحة. يُكتب مفتاح «آخر فحص» بعد نجاح الجلب فقط،
  * فإذا فشل الجلب (دون إنترنت/بطء) يُعاد الفحص في الفتحة التالية

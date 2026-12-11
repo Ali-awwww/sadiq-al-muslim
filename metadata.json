@@ -1,6 +1,6 @@
 {
   "name": "صديق المسلم",
-  "description": "تطبيق مصحف إلكتروني متكامل بالخط العثماني مع التلاوة الصوتية، التفسير، التحفيظ، ومتابعة الختمة.",
+  "description": "تطبيق مصحف إلكتروني متكامل بالخط العثماني مع التلاوة الصوتية، التفسير والترجمة الإنجليزية، ومتابعة الختمة.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }
