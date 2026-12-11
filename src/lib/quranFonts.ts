@@ -1,7 +1,7 @@
 /**
  * خطوط آيات المصحف القابلة للاختيار (أمر علي 2026-12-11:
  * «قم باضافة خطوط اخرى الشكل لا يعجبني» — خط المجمع بدا له
- * رفيعاً باهتاً في الوضع النصي). أربعة خطوط مضمّنة محلياً
+ * رفيعاً باهتاً في الوضع النصي). ثلاثة عشر خطاً مضمّناً محلياً
  * كلها في public/fonts/ بلا أي CDN:
  *
  * - kfgqpc: خط مجمع الملك فهد العثماني (رسم مصحف المدينة)،
@@ -15,8 +15,18 @@
  *   مصمم للنصوص العربية المشكولة كاملة.
  * - lateef: Lateef v4.400 من SIL Global، SIL OFL 1.1
  *   (Lateef-OFL.txt)، نسخي انسيابي.
+ * - توسيع 2026-12-11 بأمر علي «اضف اكبر عدد ممكن واجملها»:
+ *   DigitalKhatt New/Old Madina من مستودعات DigitalKhatt
+ *   الرسمية، وKitab من nuqayah/kitab-font، وHarmattan و
+ *   Noto Naskh Arabic وMada وNoto Sans Arabic وIBM Plex
+ *   Sans Arabic من google/fonts، وAmiri القائم — كلها
+ *   SIL OFL 1.1 بنصوص تراخيصها بجانب ملفاتها، وفُحصت
+ *   تغطيتها لعلامات الرسم العثماني قبل الاعتماد. الخطوط
+ *   ذات الاسم المحفوظ (Harmattan وPlex) مضمّنة أصلية
+ *   دون تقليص أو تحويل، وDigitalKhatt بصيغته الأصلية
+ *   woff2، والبقية مقلَّصة woff2.
  *
- * المصدر الذي أُخذت منه الثلاثة الجديدة مستودع google/fonts
+ * مصدر خطوط Google مستودع google/fonts
  * الرسمي (ofl/<family>)، وتُحقق من جدول أسماء كل خط ومن
  * تغطيته لعلامات الرسم العثماني (الوقف والسجدة والألف
  * الخنجرية ونهاية الآية والأرقام العربية) قبل الاعتماد، ثم
@@ -58,12 +68,20 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     lineHeight: 2.2,
   },
   {
-    id: 'amiri-quran',
-    name: 'أميري قرآن',
-    description: 'نسخي عريض مصمم لطباعة المصحف بالرسم العثماني',
-    family: "'Amiri Quran', 'Amiri', Georgia, serif",
-    sizeScale: 1,
-    lineHeight: 2.3,
+    id: 'digitalkhatt-new',
+    name: 'ديجيتال خط — المدينة الجديد',
+    description: 'محاكاة رقمية دقيقة لمصحف المدينة الحديث',
+    family: "'DigitalKhatt New Madina', 'Amiri Quran', 'Amiri', serif",
+    sizeScale: 1.15,
+    lineHeight: 2.25,
+  },
+  {
+    id: 'digitalkhatt-old',
+    name: 'ديجيتال خط — المدينة القديم',
+    description: 'طابع مصحف المدينة القديم برسم عثماني أصيل',
+    family: "'DigitalKhatt Old Madina', 'Amiri Quran', 'Amiri', serif",
+    sizeScale: 1.15,
+    lineHeight: 2.25,
   },
   {
     id: 'scheherazade',
@@ -72,6 +90,70 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Scheherazade New', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
     lineHeight: 2.3,
+  },
+  {
+    id: 'amiri-quran',
+    name: 'أميري قرآن',
+    description: 'نسخي عريض مصمم لطباعة المصحف بالرسم العثماني',
+    family: "'Amiri Quran', 'Amiri', Georgia, serif",
+    sizeScale: 1,
+    lineHeight: 2.3,
+  },
+  {
+    id: 'kitab',
+    name: 'كتاب',
+    description: 'نسخي كلاسيكي مصمم للنص القرآني',
+    family: "'Kitab', 'Amiri', Georgia, serif",
+    sizeScale: 0.95,
+    lineHeight: 2.25,
+  },
+  {
+    id: 'harmattan',
+    name: 'هرمطان',
+    description: 'نسخي واضح بأسلوب مغاربي، من SIL',
+    family: "'Harmattan', 'Amiri', Georgia, serif",
+    sizeScale: 1,
+    lineHeight: 2.2,
+  },
+  {
+    id: 'noto-naskh',
+    name: 'نوتو نسخ عربي',
+    description: 'نسخي حديث نظيف وواضح على الشاشة',
+    family: "'Noto Naskh Arabic', 'Amiri', Georgia, serif",
+    sizeScale: 0.95,
+    lineHeight: 2.2,
+  },
+  {
+    id: 'amiri',
+    name: 'أميري',
+    description: 'نسخي كلاسيكي أنيق للنصوص المشكولة',
+    family: "'Amiri', Georgia, serif",
+    sizeScale: 1,
+    lineHeight: 2.3,
+  },
+  {
+    id: 'mada',
+    name: 'مدى',
+    description: 'عربي حديث بسيط وواضح',
+    family: "'Mada', 'Amiri', Georgia, serif",
+    sizeScale: 0.9,
+    lineHeight: 2.2,
+  },
+  {
+    id: 'noto-sans',
+    name: 'نوتو سانس عربي',
+    description: 'حديث بلا زوائد، شديد الوضوح على الشاشة',
+    family: "'Noto Sans Arabic', 'Amiri', sans-serif",
+    sizeScale: 0.9,
+    lineHeight: 2.2,
+  },
+  {
+    id: 'plex-sans',
+    name: 'IBM Plex Sans Arabic',
+    description: 'حديث متوازن وواضح، من IBM',
+    family: "'IBM Plex Sans Arabic', 'Amiri', sans-serif",
+    sizeScale: 0.9,
+    lineHeight: 2.2,
   },
   {
     id: 'lateef',

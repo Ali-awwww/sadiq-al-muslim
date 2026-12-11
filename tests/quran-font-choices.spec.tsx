@@ -14,7 +14,7 @@ import type { AppSettings } from '../src/types/quran';
 
 /**
  * خيارات خطوط آيات المصحف (أمر علي 2026-12-11: «قم باضافة
- * خطوط اخرى الشكل لا يعجبني»): أربعة خطوط مضمّنة محلياً
+ * خطوط اخرى الشكل لا يعجبني»): ثلاثة عشر خطاً مضمّناً محلياً
  * بتراخيص حرة موثقة، الافتراضي خط المجمع بلا تغيير صامت،
  * اختيار يُفعَّل فوراً ويُحفظ ويشمله النسخ الاحتياطي، وكل
  * خط بعينة حية بخطه في الإعدادات.
@@ -30,11 +30,20 @@ function read(rel: string): string {
 }
 
 describe('quran font choices - definitions', () => {
-  it('offers four fonts, defaulting to KFGQPC (no silent change)', () => {
+  it('offers thirteen fonts, defaulting to KFGQPC (no silent change)', () => {
     expect(QURAN_FONTS.map((f) => f.id)).toEqual([
       'kfgqpc',
-      'amiri-quran',
+      'digitalkhatt-new',
+      'digitalkhatt-old',
       'scheherazade',
+      'amiri-quran',
+      'kitab',
+      'harmattan',
+      'noto-naskh',
+      'amiri',
+      'mada',
+      'noto-sans',
+      'plex-sans',
       'lateef',
     ]);
     expect(DEFAULT_QURAN_FONT_ID).toBe('kfgqpc');
@@ -81,6 +90,51 @@ describe('quran font choices - bundled locally with licenses', () => {
       'public/fonts/Lateef-OFL.txt',
       'SIL Open Font License',
     ],
+    [
+      'public/fonts/DigitalKhattNewMadina-Regular.woff2',
+      'public/fonts/DigitalKhattNewMadina-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/DigitalKhattOldMadina-Regular.woff2',
+      'public/fonts/DigitalKhattOldMadina-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/Kitab-Regular.woff2',
+      'public/fonts/Kitab-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/Harmattan-Regular.ttf',
+      'public/fonts/Harmattan-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/NotoNaskhArabic-Regular.woff2',
+      'public/fonts/NotoNaskhArabic-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/Amiri-Regular.woff2',
+      'public/fonts/Amiri-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/Mada-Regular.woff2',
+      'public/fonts/Mada-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/NotoSansArabic-Regular.woff2',
+      'public/fonts/NotoSansArabic-OFL.txt',
+      'SIL Open Font License',
+    ],
+    [
+      'public/fonts/IBMPlexSansArabic-Regular.ttf',
+      'public/fonts/IBMPlexSansArabic-OFL.txt',
+      'SIL Open Font License',
+    ],
   ];
 
   it('font files and license texts ship in public/fonts', () => {
@@ -94,8 +148,17 @@ describe('quran font choices - bundled locally with licenses', () => {
     const css = read('src/index.css');
     for (const family of [
       'KFGQPC HAFS Uthmanic Script',
+      'DigitalKhatt New Madina',
+      'DigitalKhatt Old Madina',
       'Amiri Quran',
       'Scheherazade New',
+      'Kitab',
+      'Harmattan',
+      'Noto Naskh Arabic',
+      'Amiri',
+      'Mada',
+      'Noto Sans Arabic',
+      'IBM Plex Sans Arabic',
       'Lateef',
     ]) {
       expect(css).toContain(`font-family: '${family}'`);
@@ -103,6 +166,18 @@ describe('quran font choices - bundled locally with licenses', () => {
     expect(css).toContain("url('/fonts/AmiriQuran-Regular.woff2')");
     expect(css).toContain("url('/fonts/ScheherazadeNew-Regular.woff2')");
     expect(css).toContain("url('/fonts/Lateef-Regular.woff2')");
+    expect(css).toContain(
+      "url('/fonts/DigitalKhattNewMadina-Regular.woff2')"
+    );
+    expect(css).toContain(
+      "url('/fonts/DigitalKhattOldMadina-Regular.woff2')"
+    );
+    expect(css).toContain("url('/fonts/Kitab-Regular.woff2')");
+    expect(css).toContain("url('/fonts/Harmattan-Regular.ttf')");
+    expect(css).toContain("url('/fonts/NotoNaskhArabic-Regular.woff2')");
+    expect(css).toContain("url('/fonts/Mada-Regular.woff2')");
+    expect(css).toContain("url('/fonts/NotoSansArabic-Regular.woff2')");
+    expect(css).toContain("url('/fonts/IBMPlexSansArabic-Regular.ttf')");
     // لا اعتماد CDN لأي خط آيات.
     expect(css).not.toMatch(/@font-face[^}]*https?:/);
     // الاختيار يسري عبر متغير ينشره App، واحتياطيه خط المجمع.
@@ -122,7 +197,7 @@ describe('quran font choices - SettingsView section', () => {
     tajweedEnabled: false,
   };
 
-  it('lists the four fonts with a live ayah sample in each font', () => {
+  it('lists all fonts with a live ayah sample in each font', () => {
     render(
       <SettingsView
         settings={{ ...baseSettings, quranFontId: 'scheherazade' }}
@@ -140,7 +215,7 @@ describe('quran font choices - SettingsView section', () => {
     }
     // عينة حية من آية داخل كل خيار، بخط الخيار نفسه.
     const samples = screen.getAllByText(/ذَٰلِكَ ٱلْكِتَٰبُ/);
-    expect(samples.length).toBe(4);
+    expect(samples.length).toBe(QURAN_FONTS.length);
     const families = samples.map(
       (el) => (el as HTMLElement).style.fontFamily
     );
@@ -148,6 +223,20 @@ describe('quran font choices - SettingsView section', () => {
     expect(families.some((f) => f.includes('Amiri Quran'))).toBe(true);
     expect(families.some((f) => f.includes('Scheherazade New'))).toBe(true);
     expect(families.some((f) => f.includes('Lateef'))).toBe(true);
+    expect(families.some((f) => f.includes('DigitalKhatt New Madina'))).toBe(
+      true
+    );
+    expect(families.some((f) => f.includes('DigitalKhatt Old Madina'))).toBe(
+      true
+    );
+    expect(families.some((f) => f.includes('Kitab'))).toBe(true);
+    expect(families.some((f) => f.includes('Harmattan'))).toBe(true);
+    expect(families.some((f) => f.includes('Noto Naskh Arabic'))).toBe(true);
+    expect(families.some((f) => f.includes('Mada'))).toBe(true);
+    expect(families.some((f) => f.includes('Noto Sans Arabic'))).toBe(true);
+    expect(families.some((f) => f.includes('IBM Plex Sans Arabic'))).toBe(
+      true
+    );
   });
 
   it('defaults to KFGQPC marked when nothing was chosen', () => {
@@ -183,7 +272,7 @@ describe('quran font choices - SettingsView section', () => {
 
 describe('quran font choices - backup', () => {
   it('the chosen font round-trips through backup export/import', () => {
-    for (const fontId of ['kfgqpc', 'amiri-quran', 'scheherazade', 'lateef']) {
+    for (const fontId of QURAN_FONTS.map((f) => f.id)) {
       const settings = JSON.stringify({
         theme: 'dark',
         fontSize: 30,
