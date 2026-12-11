@@ -92,13 +92,13 @@ describe('1.4.17 wiring guards', () => {
     expect(api).toContain('isFallback: true');
   });
 
-  it('workflow: versions bumped to 1.5.0 / versionCode 24', () => {
+  it('workflow: versions bumped to 1.5.1 / versionCode 25', () => {
     const wf = read('.github/workflows/android-release.yml');
-    expect(wf).toContain('v1.5.0');
+    expect(wf).toContain('v1.5.1');
     expect(wf).not.toContain('v1.4.18');
     // B6: versionCode literal lives in RELEASE_NOTES.md, the single
     // source of the release notes the workflow publishes.
-    expect(read('RELEASE_NOTES.md')).toContain('versionCode 24');
+    expect(read('RELEASE_NOTES.md')).toContain('versionCode 25');
     expect(wf).not.toContain('versionCode 23');
     expect(wf).toContain('--notes-file release-notes.md');
   });
