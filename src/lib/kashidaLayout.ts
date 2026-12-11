@@ -6,7 +6,7 @@
  * الآلية: خط DigitalKhatt (الافتراضي) خط متغير بمحورين
  * LTAT/RTAT (-20..20) هما محورا تطويل الوصلات يساراً
  * ويميناً — الكشيدة نفسها داخل رسم الحرف المنحني، كما
- * يفعل الخطاط، لا تباعد كلمات (تمديد المحاذاة text-justify
+ * يفعل الخطاط، لا تباعد كلمات (تمديد محاذاة CSS
  * ملغي بأمر علي ولا يعود) ولا إدخال حرف تطويل في النص
  * (نص الآيات لا يُمس حرفاً: لا U+0640 يُزرع في DOM).
  * تُقاس العروض فعلياً في WebView نفسه (canvas measureText
@@ -103,6 +103,13 @@ export function breakLines(
     if (current.length > 0 && currentWidth + added > lineWidth) {
       // علامة نهاية آية لا تفتح سطراً: إن كانت العلامة وحدها
       // الفائضة، اسحب آخر كلمة معها إلى السطر التالي.
+      if (token.kind === 'marker' && current.length === 1) {
+        // كلمة وحيدة ثم علامة فائضة: تبقى العلامة مع كلمتها
+        // ولو تجاوز السطر العرض قليلاً — لا تفتح سطراً وحدها أبداً.
+        current.push(token);
+        currentWidth += added;
+        continue;
+      }
       if (token.kind === 'marker' && current.length > 1) {
         const lastWord = current[current.length - 1];
         const rest = current.slice(0, -1);

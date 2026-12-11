@@ -30,7 +30,7 @@ describe('N2 - page zoom and font size are clamped', () => {
     // 38px base x 200% zoom would be 76px unclamped.
     expect(computeTextFontSizePx(38, 200)).toBe(64);
     expect(computeTextFontSizePx(18, 10)).toBe(12);
-    expect(computeTextFontSizePx(NaN, NaN)).toBe(30);
+    expect(computeTextFontSizePx(NaN, NaN)).toBe(34); // الافتراضي الجديد 34 بأمر علي
   });
 });
 

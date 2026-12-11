@@ -994,7 +994,7 @@ export function TextReader({
 
             {/* أسطر كشيدة مضبوطة على العرض (DigitalKhatt) و/أو
                 صفحات ١٥ سطراً، وإلا فقرة متدفقة طبيعية المحاذاة
-                — بلا text-justify أبداً (أمر علي): الكشيدة تطيل
+                — بلا تمديد محاذاة CSS أبداً (أمر علي): الكشيدة تطيل
                 وصلات الحروف لا تباعد الكلمات. */}
             {lineLayout ? (
               renderLineLayout(lineLayout)

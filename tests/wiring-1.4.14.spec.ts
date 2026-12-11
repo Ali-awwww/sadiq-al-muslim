@@ -58,8 +58,8 @@ describe('154 - settings fontSize drives the text-mode base size', () => {
     expect(computeTextFontSizePx(26, 100)).toBe(26);
     expect(computeTextFontSizePx(26, 130)).toBe(34);
     expect(computeTextFontSizePx(38, 60)).toBe(23);
-    // Old default base (30px) preserved when no setting is passed.
-    expect(computeTextFontSizePx()).toBe(30);
+    // Default base is 34px (Ali's larger-text order) when no setting is passed.
+    expect(computeTextFontSizePx()).toBe(34);
     expect(computeTextFontSizePx(30, 100)).toBe(30);
   });
 

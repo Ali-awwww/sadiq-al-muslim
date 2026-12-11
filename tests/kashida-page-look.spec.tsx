@@ -83,11 +83,20 @@ describe('kashida line breaking', () => {
     for (const line of lines) {
       expect(line.tokens[0].kind).toBe('word');
     }
-    expect(lines[1].tokens.map((t) => t.kind)).toEqual([
-      'word',
-      'marker',
-      'word',
+    // ب+العلامة+ج = ١٢٠ > ١٠٠ فلا يجتمع الثلاثة في سطر؛
+    // العلامة تنتقل مع آخر كلمة لآيتها (ب) وج في سطرها.
+    expect(lines.map((l) => l.tokens.map((t) => t.kind))).toEqual([
+      ['word'],
+      ['word', 'marker'],
+      ['word'],
     ]);
+    for (const line of lines) {
+      expect(line.naturalWidth).toBeLessThanOrEqual(100);
+    }
+    // كلمة وحيدة عريضة ثم علامة فائضة: لا تفتح العلامة سطراً.
+    const single = breakLines([word('أ', 90), marker(20)], 100, 5);
+    expect(single).toHaveLength(1);
+    expect(single[0].tokens.map((t) => t.kind)).toEqual(['word', 'marker']);
   });
 });
 
