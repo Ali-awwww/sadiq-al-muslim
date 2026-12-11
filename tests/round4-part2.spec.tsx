@@ -227,7 +227,16 @@ describe('2-2 destructive confirmations focus cancel', () => {
           formatVersion: 1,
           app: 'sadiq-al-muslim',
           exportedAt: new Date().toISOString(),
-          data: {},
+          // بيانات صالحة غير فارغة: parseBackupJson يرفض النسخة
+          // الفارغة (data: {}) عمداً فلا يفتح حوار التأكيد أصلاً.
+          data: {
+            sadiq_settings_v1: {
+              theme: 'light',
+              fontSize: 26,
+              defaultReciterId: 112,
+              tajweedEnabled: false,
+            },
+          },
         }),
       ],
       'backup.json',
@@ -241,6 +250,9 @@ describe('2-2 destructive confirmations focus cancel', () => {
     });
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'إلغاء' })
+    );
+    expect(document.activeElement).not.toBe(
+      screen.getByRole('button', { name: 'نعم، استورد' })
     );
   });
 });
