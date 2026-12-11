@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SettingsView } from '../src/components/SettingsView';
 import { buildBackupJson, parseBackupJson } from '../src/lib/backup';
 import {
@@ -19,6 +19,12 @@ import type { AppSettings } from '../src/types/quran';
  * اختيار يُفعَّل فوراً ويُحفظ ويشمله النسخ الاحتياطي، وكل
  * خط بعينة حية بخطه في الإعدادات.
  */
+// بلا cleanup يتراكم DOM بين التصييرات فتتعدد الأزرار المطابقة
+// (فشل CI 48810245075) — نمط tafsir-display/tafsir-library نفسه.
+afterEach(() => {
+  cleanup();
+});
+
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), 'utf8');
 }
