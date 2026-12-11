@@ -1,0 +1,24 @@
+KFGQPC HAFS Uthmanic Script — Version 0.18
+King Fahd Glorious Quran Printing Complex (مجمع الملك فهد لطباعة المصحف الشريف)
+
+Font file: KFGQPC-HAFS-Uthmanic-Script.ttf (embedded unmodified, byte-identical
+to the Complex's UthmanicHafs1 Ver18 distribution; SHA-256
+a0636e68e375af9552470d67773936f54d536e6586ce2608311b2fe7f9cbec3a).
+Official source: https://fonts.qurancomplex.gov.sa/ (UthmanicHafs1_Ver18).
+The licence below is the EULA embedded in the font file itself (name ID 13).
+Per its terms the font is used, copied and distributed free of cost, unmodified:
+no subsetting, no format conversion, no sale.
+
+---
+
+ELECTRONIC END-USER LICENSE AGREEMENT
+
+By installing this Font You accept all the terms and conditions of this Agreement.
+
+Copyright (c) 2010 by King Fahd Glorious Quran Printing Complex (KFGQPC), AlMadinah AlMunawarrah, Kingdom of Saudi Arabia. All Rights Reserved. KFGQPC retains full title and ownership of this Typeface both as artwork and font software. This Agreement does not grant you any intellectual property rights in the Font.
+
+Permission is hereby granted, Free of Cost, to any person obtaining a copy of this Font accompanying this license, the rights to Use, Copy, Distribute, subject to the following conditions:
+
+1.    The Font Software cannot be Sold, Modified, Altered, Translated, Reverse Engineered, Decompiled, Disassembled, Reproduced or Attempted to discover the Source Code of this Font in no means.
+
+2.    The Font Software is provided "AS IS", and KFGQPC makes no warranties as to its use or performance, fitness for a particular purpose. KFGQPC does not and cannot warrant the performance or results you may obtain by using the Font. In no event shall KFGQPC be liable for any Claims, Damages or other Liability, including any Damages, arising from, out of the use or inability to use the Font or from other dealings in the Font.

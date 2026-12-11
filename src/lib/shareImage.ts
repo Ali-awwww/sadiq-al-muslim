@@ -61,8 +61,17 @@ export async function shareAyahAsImage({
   darkMode,
   surahNumber,
 }: ShareAyahOptions): Promise<ShareAyahResult> {
-  if (document.fonts && document.fonts.ready) {
-    await document.fonts.ready;
+  if (document.fonts) {
+    // خط الآيات المحلي يجب أن يكون محمّلاً قبل القياس والرسم،
+    // وإلا قيس النص ورُسم بخط بديل بمقاسات مختلفة.
+    try {
+      await document.fonts.load('56px "KFGQPC HAFS Uthmanic Script"');
+    } catch {
+      /* يبقى البديل في سلسلة الخط */
+    }
+    if (document.fonts.ready) {
+      await document.fonts.ready;
+    }
   }
 
   const width = 1080;
@@ -75,7 +84,7 @@ export async function shareAyahAsImage({
 
   const fontSize = ayahText.length > 260 ? 40 : ayahText.length > 140 ? 48 : 56;
   const lineHeight = Math.round(fontSize * 1.95);
-  tempCtx.font = `${fontSize}px "Amiri Quran", "Amiri", serif`;
+  tempCtx.font = `${fontSize}px "KFGQPC HAFS Uthmanic Script", "Amiri Quran", serif`;
   const lines = wrapArabicLines(tempCtx, ayahText, maxTextWidth);
 
   const headerHeight = 160;
@@ -120,7 +129,7 @@ export async function shareAyahAsImage({
 
   // Ayah text
   ctx.fillStyle = fg;
-  ctx.font = `${fontSize}px "Amiri Quran", "Amiri", serif`;
+  ctx.font = `${fontSize}px "KFGQPC HAFS Uthmanic Script", "Amiri Quran", serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 

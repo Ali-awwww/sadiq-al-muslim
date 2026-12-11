@@ -56,8 +56,25 @@
   }
 }
 
+/*
+ * خط الآيات: خط مجمع الملك فهد العثماني (KFGQPC HAFS Uthmanic
+ * Script v0.18) مضمّن محلياً من public/fonts/ بلا أي اعتماد على
+ * CDN — كان Amiri Quran يُحمَّل من Google Fonts فيرجع لخط النظام
+ * عند الحجب أو التأخر (شاهده علي على هاتفه 2026-12-11). الملف
+ * مضمّن كما هو دون تعديل التزاماً بترخيص المجمع المضمّن فيه
+ * (استخدام ونسخ وتوزيع مجاناً، بلا تعديل أو بيع)؛ نص الترخيص
+ * في public/fonts/KFGQPC-EULA.txt.
+ */
+@font-face {
+  font-family: 'KFGQPC HAFS Uthmanic Script';
+  src: url('/fonts/KFGQPC-HAFS-Uthmanic-Script.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 .font-quran {
-  font-family: 'Amiri Quran', 'Amiri', Georgia, serif;
+  font-family: 'KFGQPC HAFS Uthmanic Script', 'Amiri Quran', 'Amiri', Georgia, serif;
 }
 
 .font-ui {
