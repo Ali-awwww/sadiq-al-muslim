@@ -5,6 +5,7 @@
  * أي فشل في الجلب (لا إنترنت، انتهاء المهلة، رد سيئ) يفشل بصمت ويرجع
  * null، ولا يوقف التطبيق أبداً.
  */
+import { fetchWithTimeout } from './api';
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
@@ -21,8 +22,10 @@ export interface UpdateInfo {
   body: string;
 }
 
-const LATEST_URL = 'https://apps-showcase.pages.dev/api/latest';
-const FETCH_TIMEOUT_MS = 30000;
+// ?repo= يطلب هذا التطبيق وحده بدل قائمة المعرض كاملة؛ شكل
+// الاستجابة (عنصر واحد أو قائمة) تتحمله findLatestItem أدناه.
+const LATEST_URL =
+  'https://apps-showcase.pages.dev/api/latest?repo=sadiq-al-muslim';
 const LAST_CHECK_KEY = 'sadiq_update_last_check_v1';
 const DISMISSED_KEY = 'sadiq_update_dismissed_v1';
 
@@ -123,13 +126,8 @@ function findLatestItem(data: unknown): LatestApiItem | null {
  * المهلة، رد سيئ) — بصمت دائماً.
  */
 export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(
-    () => controller.abort(),
-    FETCH_TIMEOUT_MS,
-  );
   try {
-    const response = await fetch(LATEST_URL, { signal: controller.signal });
+    const response = await fetchWithTimeout(LATEST_URL);
     if (!response.ok) return null;
     const data: unknown = await response.json();
     const item = findLatestItem(data);
@@ -147,8 +145,6 @@ export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
   } catch {
     // لا إنترنت أو انتهاء المهلة أو رد سيئ: فشل صامت.
     return null;
-  } finally {
-    window.clearTimeout(timeoutId);
   }
 }
 

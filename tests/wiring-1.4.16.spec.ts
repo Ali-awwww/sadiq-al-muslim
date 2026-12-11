@@ -10,15 +10,16 @@ const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
  * ones untouched, and the release workflow is hardened.
  */
 describe('1.4.16 wiring guards', () => {
-  it('ListenButton is used in both readers via the one play handler', () => {
+  it('ListenButton lives in the MushafReader top bar only, via the one play handler', () => {
     const reader = read('src/components/MushafReader.tsx');
     expect(reader).toContain("import { ListenButton } from './ListenButton'");
     expect(reader).toContain('<ListenButton');
     expect(reader).toContain('handlePlayPageSurah');
+    // No duplicate listen button in the text-mode surah header:
+    // the top bar stays available above text mode.
     const text = read('src/components/TextReader.tsx');
-    expect(text).toContain("import { ListenButton } from './ListenButton'");
-    expect(text).toContain('<ListenButton');
-    expect(text).toContain('onListen');
+    expect(text).not.toContain("import { ListenButton } from './ListenButton'");
+    expect(text).not.toContain('<ListenButton');
     // One handler, no second player: no playSurahFromReciter call in
     // either reader component (playback stays in AudioContext).
     expect(reader).not.toContain('playSurahFromReciter(');

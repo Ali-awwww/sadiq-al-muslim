@@ -42,8 +42,12 @@ export function padSurahNumber(surahNumber: number): string {
 }
 
 export function getRevelationLabel(type?: string): string {
-  if (!type) return '';
-  return type.toLowerCase() === 'meccan' ? 'مكية' : 'مدنية';
+  // قيمة غير معروفة لا تُعرض «مدنية» خطأً — تُخفى التسمية كلها،
+  // وعلى العارض ألا يضع فاصل «·» معلّقاً عند فراغها.
+  const normalized = type?.trim().toLowerCase();
+  if (normalized === 'meccan') return 'مكية';
+  if (normalized === 'medinan') return 'مدنية';
+  return '';
 }
 
 export const BASMALA_UTHMANI = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';

@@ -24,10 +24,11 @@ vi.mock('../src/context/AudioContext', () => ({
  * 1 (1.4.16) — زر «استمع» المباشر.
  * - ListenButton وحده: يعرض «استمع» + اسم القارئ، هدف لمس 44px،
  *   والنقر يستدعي المعالج الواحد.
- * - TextReader: الزر في ترويسة السورة ويستدعي onListen.
+ * - TextReader: لا زر استماع في بطاقة الترويسة — الشريط العلوي
+ *   في MushafReader هو الموضع الواحد (لا تكرار للفعل نفسه).
  * - MushafReader: الزر في شريط الأدوات يشغّل السورة الحالية
- *   بالقارئ الافتراضي (المنشاوي 112) عبر المسار نفسه الذي تستخدمه
- *   بلاطة «استمع من هذه الصفحة» — بلا محرك ثانٍ.
+ *   بالقارئ الافتراضي (المنشاوي 112) عبر المعالج الواحد
+ *   handlePlayPageSurah — بلا محرك ثانٍ.
  * قسم القرّاء لم يُمسّ (انظر wiring-1.4.16: App ما زال يعرض
  * RecitersView، وMushafReader ما زال يستخدم ReciterSheet).
  */
@@ -62,7 +63,7 @@ describe('ListenButton unit', () => {
       />
     );
     expect(
-      screen.getByRole('button', { name: 'إيقاف تلاوة سورة البقرة مؤقتاً' })
+      screen.getByRole('button', { name: 'إيقاف مؤقت لتلاوة سورة البقرة' })
     ).toBeTruthy();
     expect(screen.getByRole('button').textContent).toContain('إيقاف مؤقت');
   });
@@ -111,8 +112,7 @@ describe('ListenButton in TextReader (text mode)', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows the button in the surah header and calls onListen on click', async () => {
-    const onListen = vi.fn();
+  it('renders the surah header without a duplicate listen button', async () => {
     render(
       <TextReader
         surahNumber={2}
@@ -125,17 +125,18 @@ describe('ListenButton in TextReader (text mode)', () => {
         textSizePercent={100}
         onVisiblePageChange={() => {}}
         onToggleControls={() => {}}
-        onListen={onListen}
-        listenReciterName="محمد صديق المنشاوي"
-        isListening={false}
       />
     );
-    const btn = await waitFor(() =>
-      screen.getByRole('button', { name: 'استمع إلى سورة البقرة' })
-    );
-    expect(btn.textContent).toContain('محمد صديق المنشاوي');
-    fireEvent.click(btn);
-    expect(onListen).toHaveBeenCalledTimes(1);
+    // Header card renders (surah name + revelation label + ayah count)…
+    await waitFor(() => {
+      expect(screen.getByText('البقرة')).toBeTruthy();
+    });
+    expect(screen.getByText(/مدنية/)).toBeTruthy();
+    // …but carries no listen button: the MushafReader top bar is
+    // the single place for that action, in text mode too.
+    expect(
+      screen.queryByRole('button', { name: 'استمع إلى سورة البقرة' })
+    ).toBeNull();
   });
 });
 

@@ -9,14 +9,14 @@ function read(rel: string): string {
 /**
  * 1.4.18 wiring guards (static): the six items are wired where the
  * spec says, the standing guards (no HIFZ, cover scale intact) hold,
- * and the release-notes bullets in the workflow template are the
- * same six as RELEASE_NOTES.md, verbatim.
+ * and the release notes have a single source: RELEASE_NOTES.md,
+ * which the workflow reads instead of duplicating the bullets.
  */
 describe('1.4.18 wiring guards', () => {
   it('159: ONE shared update button serves both App.tsx and SettingsView.tsx', () => {
     const btn = read('src/components/UpdateInstallButton.tsx');
     expect(btn).toContain('UpdateInstallButton');
-    expect(btn).toContain('سيُنزَّل ملف APK');
+    expect(btn).toContain('سيُنزَّل ملف التثبيت (APK)');
     expect(btn).toContain('https://apps-showcase.pages.dev');
     expect(btn).toContain('إعادة المحاولة');
     const app = read('src/App.tsx');
@@ -95,17 +95,23 @@ describe('1.4.18 wiring guards', () => {
     expect(read('src/lib/mushafLayout.ts')).toContain('Math.max(scaleX, scaleY)');
   });
 
-  it('release notes: workflow template carries the same six bullets as RELEASE_NOTES.md', () => {
+  it('release notes: RELEASE_NOTES.md is the single source the workflow reads', () => {
     const notes = read('RELEASE_NOTES.md');
-    expect(notes.startsWith('## ما الجديد')).toBe(true);
+    expect(notes).toContain('الجديد في هذا الإصدار:');
+    expect(notes).toContain('__TAG__');
+    expect(notes).toContain('__SHA256__');
     const bullets = notes
       .split('\n')
       .filter((l) => l.startsWith('- '))
       .map((l) => l.slice(2));
-    expect(bullets).toHaveLength(6);
+    // Six "what's new" bullets + seven standing feature bullets.
+    expect(bullets).toHaveLength(13);
     const wf = read('.github/workflows/android-release.yml');
+    expect(wf).toContain('RELEASE_NOTES.md');
+    expect(wf).toContain('--notes-file release-notes.md');
+    // No duplicated bullet text in the workflow heredoc any more.
     for (const b of bullets) {
-      expect(wf).toContain(b);
+      expect(wf).not.toContain(b);
     }
   });
 });

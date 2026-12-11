@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import {
   isValidDailyGoal,
@@ -29,10 +29,12 @@ interface OnboardingWizardProps {
 }
 
 const STEP_TITLES: Record<OnboardingStep, string> = {
-  reciter: 'اختر قارئك المفضل',
-  theme: 'اختر المظهر',
-  goal: 'حدد وردك اليومي',
+  reciter: 'القارئ الافتراضي',
+  theme: 'المظهر',
+  goal: 'الهدف اليومي',
 };
+
+const STEP_ORDER: OnboardingStep[] = ['reciter', 'theme', 'goal'];
 
 /**
  * معالج الإعداد الأولي (180): 3 خطوات قابلة للتخطي بالكامل،
@@ -55,6 +57,21 @@ export function OnboardingWizard({
   const [dailyGoal, setDailyGoal] = useState(initialDailyGoal);
   const [reminderEnabled, setReminderEnabled] = useState(initialReminderEnabled);
   const [reminderTime, setReminderTime] = useState(initialReminderTime);
+  // O3: إن طال غياب قائمة القرّاء نعرض حالة خطأ بدل «جارٍ تحميل» أبدي.
+  const [recitersWaitExpired, setRecitersWaitExpired] = useState(false);
+  const [recitersRetryTick, setRecitersRetryTick] = useState(0);
+  // F-O1: إخبار المستخدم بأي تصحيح لقيمة غير صالحة.
+  const [goalCorrection, setGoalCorrection] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (reciters.length > 0) {
+      setRecitersWaitExpired(false);
+      return;
+    }
+    setRecitersWaitExpired(false);
+    const id = setTimeout(() => setRecitersWaitExpired(true), 8000);
+    return () => clearTimeout(id);
+  }, [reciters.length, recitersRetryTick]);
 
   const choices: OnboardingChoices = {
     defaultReciterId: reciterId,
@@ -78,21 +95,15 @@ export function OnboardingWizard({
       aria-label="الإعداد الأولي"
     >
       <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-black shadow-2xl">
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-base font-bold text-black dark:text-white">
-            أهلاً بك في صديق المسلم
-          </h2>
-          <button
-            type="button"
-            onClick={onSkip}
-            className="min-h-[44px] rounded-xl px-3 text-xs font-bold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
-          >
-            تخطي
-          </button>
-        </div>
+        <h2 className="mb-1 text-base font-bold text-black dark:text-white">
+          أهلاً بك في صديق المسلم
+        </h2>
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
-          ثلاث خطوات سريعة لتجهيز التطبيق كما تحب — ويمكنك تغيير كل
-          شيء لاحقاً من الإعدادات.
+          يمكنك تغيير كل شيء لاحقاً من الإعدادات.
+        </p>
+        <p className="mt-2 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+          الخطوة {toArabicDigits(STEP_ORDER.indexOf(step) + 1)} من{' '}
+          {toArabicDigits(3)}
         </p>
 
         <div className="mt-4 flex items-center gap-1.5" aria-hidden="true">
@@ -131,10 +142,24 @@ export function OnboardingWizard({
                   {reciterId === r.id && <Check className="h-4 w-4" />}
                 </button>
               ))
+            ) : recitersWaitExpired ? (
+              <div className="space-y-2">
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  تعذّر تحميل قائمة القرّاء حتى الآن. يمكنك المتابعة
+                  وسيبقى القارئ الافتراضي الحالي.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setRecitersRetryTick((v) => v + 1)}
+                  className="min-h-[44px] rounded-xl border border-neutral-300 px-4 text-xs font-bold text-black dark:border-neutral-700 dark:text-white"
+                >
+                  إعادة المحاولة
+                </button>
+              </div>
             ) : (
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                جارٍ تحميل قائمة القراء... يمكنك المتابعة وسيبقى القارئ
-                الافتراضي (المنشاوي).
+                جارٍ تحميل قائمة القرّاء… يمكنك المتابعة وسيبقى القارئ
+                الافتراضي الحالي.
               </p>
             )}
           </div>
@@ -173,14 +198,17 @@ export function OnboardingWizard({
                 htmlFor="onboarding-goal"
                 className="mb-1.5 block text-xs font-semibold text-neutral-600 dark:text-neutral-400"
               >
-                الهدف اليومي (صفحات)
+                عدد الصفحات يومياً
               </label>
               <div className="flex items-center gap-2">
                 {[4, 10, 20].map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => setDailyGoal(preset)}
+                    onClick={() => {
+                      setDailyGoal(preset);
+                      setGoalCorrection(null);
+                    }}
                     aria-pressed={dailyGoal === preset}
                     className={`min-h-[44px] rounded-lg px-4 text-xs font-bold tabular-nums ${
                       dailyGoal === preset
@@ -197,12 +225,25 @@ export function OnboardingWizard({
                   min={1}
                   max={100}
                   value={dailyGoal}
-                  onChange={(e) =>
-                    setDailyGoal(Math.max(1, Math.min(100, Number(e.target.value) || 1)))
-                  }
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    const corrected = Math.max(1, Math.min(100, raw || 1));
+                    setDailyGoal(corrected);
+                    setGoalCorrection(
+                      isValidDailyGoal(raw)
+                        ? null
+                        : `الهدف المسموح من ١ إلى ١٠٠ صفحة، فصُحّح إلى ${toArabicDigits(corrected)}.`
+                    );
+                  }}
                   className="w-16 min-h-[44px] rounded-lg border border-neutral-200 bg-white px-2 text-center text-xs font-bold tabular-nums dark:border-neutral-800 dark:bg-black"
                 />
               </div>
+              {(goalCorrection || !isValidDailyGoal(dailyGoal)) && (
+                <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {goalCorrection ??
+                    `الهدف الحالي غير صالح، فسيُستخدم ${toArabicDigits(4)} صفحات.`}
+                </p>
+              )}
             </div>
             <div>
               <button
@@ -211,7 +252,7 @@ export function OnboardingWizard({
                 aria-pressed={reminderEnabled}
                 className="flex min-h-[48px] w-full items-center justify-between rounded-xl border border-neutral-200 px-4 text-sm font-semibold dark:border-neutral-800"
               >
-                <span>تذكير يومي بالورد</span>
+                <span>تذكير الورد اليومي</span>
                 <span
                   className={`flex h-6 w-6 items-center justify-center rounded-full border ${
                     reminderEnabled
@@ -239,10 +280,20 @@ export function OnboardingWizard({
                   />
                 </div>
               )}
+              {reminderEnabled && !isValidReminderTime(reminderTime) && (
+                <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  الوقت غير مكتمل، فسيُستخدم ٠٨:٠٠ صباحاً.
+                </p>
+              )}
             </div>
           </div>
         )}
 
+        {step === 'goal' && (
+          <p className="mt-4 text-[11px] text-neutral-500 dark:text-neutral-400">
+            «إنهاء» يطبّق اختياراتك، و«تخطي» يتجاهلها.
+          </p>
+        )}
         <div className="mt-5 flex items-center gap-2">
           <button
             type="button"

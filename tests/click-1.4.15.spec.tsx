@@ -195,12 +195,12 @@ describe('N4 - OnboardingWizard clicks (180)', () => {
     fireEvent.click(screen.getByText('التالي'));
 
     // Step 2: pick dark theme, then Next.
-    screen.getByText('اختر المظهر');
+    screen.getByText('المظهر');
     fireEvent.click(screen.getByText('داكن'));
     fireEvent.click(screen.getByText('التالي'));
 
     // Step 3: goal preset 10, then Finish.
-    screen.getByText('حدد وردك اليومي');
+    screen.getByText('الهدف اليومي');
     fireEvent.click(screen.getByText('١٠'));
     fireEvent.click(screen.getByText('إنهاء'));
 
@@ -232,7 +232,7 @@ describe('N4 - SettingsView backup export (187)', () => {
     fireEvent.click(screen.getByText('تصدير نسخة احتياطية'));
     // getByText throws if the message never appears.
     await screen.findByText(
-      'مشاركة الملفات غير مدعومة على هذا الجهاز — جرّب التصدير من تطبيق أندرويد.'
+      'مشاركة الملفات غير مدعومة على هذا الجهاز، فلا يمكن تصدير النسخة الاحتياطية منه حالياً.'
     );
   });
 });

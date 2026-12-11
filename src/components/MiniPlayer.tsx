@@ -23,6 +23,7 @@ export function MiniPlayer() {
     isPlaying,
     isLoading,
     error,
+    playbackHint,
     currentTime,
     duration,
     activeSurahNumber,
@@ -142,27 +143,47 @@ export function MiniPlayer() {
               )}
             </div>
             <p className="truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-              {error ? error : activeTrack.reciterName}
-              {!error && activeTrack.isSample && activeTrack.sampleFallback
-                ? ' · عينة بديلة — لا تتوفر عينة للقارئ المختار'
-                : ''}
-              {hasQueue && !error ? ` · ${toArabicDigits(queueIndex + 1)} / ${toArabicDigits(queue.length)}` : ''}
-              {!error && repeatSettings
-                ? ` · تكرار الآية ${toArabicDigits(repeatSettings.fromAyah)}${
-                    repeatSettings.toAyah !== repeatSettings.fromAyah
-                      ? `–${toArabicDigits(repeatSettings.toAyah)}`
-                      : ''
-                  } ${
-                    isInfiniteRepeat(repeatSettings.count)
-                      ? '(مستمر ∞)'
-                      : `(${toArabicDigits(repeatPlaysDone + 1)}/${toArabicDigits(repeatSettings.count)})`
-                  }`
-                : ''}
-              {!error && sleepEndOfSurah ? ' · إيقاف عند نهاية السورة' : ''}
-              {!error && sleepActive
-                ? ` · ${formatSleepRemaining(sleepTimerRemainingMs)}`
-                : ''}
+              {error ?? playbackHint ?? activeTrack.reciterName}
             </p>
+            {/* سطر حالة يلتفّ ولا يُقطع: كل حالة عنصر مستقل،
+                والأهم أولاً (التكرار ثم النوم ثم موضع القائمة). */}
+            {!error &&
+              (repeatSettings ||
+                repeatQueue ||
+                sleepActive ||
+                sleepEndOfSurah ||
+                hasQueue ||
+                (activeTrack.isSample && activeTrack.sampleFallback)) && (
+                <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                  {repeatSettings && (
+                    <span>
+                      تكرار الآية {toArabicDigits(repeatSettings.fromAyah)}
+                      {repeatSettings.toAyah !== repeatSettings.fromAyah
+                        ? `–${toArabicDigits(repeatSettings.toAyah)}`
+                        : ''}{' '}
+                      {isInfiniteRepeat(repeatSettings.count)
+                        ? '(مستمر حتى الإيقاف)'
+                        : `(${toArabicDigits(repeatPlaysDone + 1)}/${toArabicDigits(repeatSettings.count)})`}
+                    </span>
+                  )}
+                  {repeatQueue && <span>تكرار القائمة مفعّل</span>}
+                  {sleepActive && (
+                    <span>
+                      مؤقت النوم: {formatSleepRemaining(sleepTimerRemainingMs)}
+                    </span>
+                  )}
+                  {sleepEndOfSurah && <span>إيقاف عند نهاية السورة</span>}
+                  {hasQueue && (
+                    <span>
+                      في القائمة: {toArabicDigits(queueIndex + 1)} /{' '}
+                      {toArabicDigits(queue.length)}
+                    </span>
+                  )}
+                  {activeTrack.isSample && activeTrack.sampleFallback && (
+                    <span>عينة بديلة — لا تتوفر عينة للقارئ المختار</span>
+                  )}
+                </p>
+              )}
             {/* حالة تحميل ظاهرة (1.4.16، 5): أثناء جلب توقيتات الآيات
                 يبقى التمييز والقفز على بديل الأوزان — يُرى الانتظار
                 بدل صمتٍ يصل 30 ثانية. المهلة نفسها لم تُقصَّر (E/2G). */}
@@ -294,7 +315,7 @@ export function MiniPlayer() {
             <button
               type="button"
               onClick={stop}
-              aria-label="إغلاق المشغل"
+              aria-label="إيقاف التلاوة"
               className="flex h-10 w-10 items-center justify-center rounded-full text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -327,7 +348,7 @@ export function MiniPlayer() {
 
         {openPanel === 'sleep' && (
           <div className="mt-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-950">
-            <p className="mb-2 text-xs font-bold text-black dark:text-white">مؤقت النوم — إيقاف التلاوة بعد</p>
+            <p className="mb-2 text-xs font-bold text-black dark:text-white">مؤقت النوم — إيقاف التلاوة بعد مدة</p>
             <div className="flex flex-wrap gap-1.5">
               {SLEEP_TIMER_OPTIONS_MINUTES.map((minutes) => (
                 <button
@@ -379,11 +400,6 @@ export function MiniPlayer() {
                 المؤقت يعمل — {formatSleepRemaining(sleepTimerRemainingMs)}.
               </p>
             )}
-            {sleepEndOfSurah && (
-              <p className="mt-2 text-[11px] font-semibold text-black dark:text-white">
-                سيتوقف التشغيل عند نهاية السورة الحالية.
-              </p>
-            )}
           </div>
         )}
 
@@ -421,7 +437,7 @@ export function MiniPlayer() {
               </label>
               <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
                 {currentSurahAyahCount > 0
-                  ? `من ${toArabicDigits(currentSurahAyahCount)} آية`
+                  ? `من أصل ${toArabicDigits(currentSurahAyahCount)} آية`
                   : ''}
               </span>
             </div>
@@ -444,7 +460,7 @@ export function MiniPlayer() {
                 aria-pressed={repeatCount === REPEAT_INFINITE_COUNT}
                 className={chip(repeatCount === REPEAT_INFINITE_COUNT)}
               >
-                مستمر ∞
+                مستمر حتى الإيقاف
               </button>
             </div>
             <p className="mb-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">فاصل الصمت بين التكرارات</p>

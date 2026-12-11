@@ -43,7 +43,8 @@ describe('1.4.15 wiring guards (static)', () => {
 
   it('174/175/176: repeat-forever, end-of-surah sleep and queue repeat are wired', () => {
     const player = read('src/components/MiniPlayer.tsx');
-    expect(player).toContain('مستمر ∞');
+    expect(player).toContain('مستمر حتى الإيقاف');
+    expect(player).not.toContain('∞');
     expect(player).toContain('عند نهاية السورة');
     expect(player).toContain('repeatQueue');
     const ctx = read('src/context/AudioContext.tsx');

@@ -25,7 +25,7 @@ export function ListenButton({ surahName, reciterName, isPlaying, onListen }: Li
       onClick={onListen}
       aria-label={
         isPlaying
-          ? `إيقاف تلاوة سورة ${surahName} مؤقتاً`
+          ? `إيقاف مؤقت لتلاوة سورة ${surahName}`
           : `استمع إلى سورة ${surahName}`
       }
       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-black px-3.5 py-1.5 text-xs font-bold text-white transition-transform active:scale-95 dark:bg-white dark:text-black"
@@ -36,9 +36,9 @@ export function ListenButton({ surahName, reciterName, isPlaying, onListen }: Li
         <Play className="h-3.5 w-3.5 shrink-0" />
       )}
       <span>{isPlaying ? 'إيقاف مؤقت' : 'استمع'}</span>
-      {reciterName && (
-        <span className="text-xs font-medium opacity-70">· {reciterName}</span>
-      )}
+      <span className="text-xs font-medium opacity-70">
+        · بصوت {reciterName ?? 'القارئ الافتراضي'}
+      </span>
     </button>
   );
 }

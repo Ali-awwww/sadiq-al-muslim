@@ -3,6 +3,7 @@ import {
   checkUpdateForLaunch,
   compareVersions,
   dismissUpdateForToday,
+  fetchLatestRelease,
   getUpdateSummary,
   isDismissedToday,
   isNewerVersion,
@@ -169,6 +170,20 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     mockFetchSuccess();
     const retry = await checkUpdateForLaunch();
     expect(retry?.version).toBe('1.4.19');
+  });
+
+  it('requests only this repo via ?repo=sadiq-al-muslim', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => LATEST_PAYLOAD,
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const latest = await fetchLatestRelease();
+    expect(latest?.version).toBe('1.4.19');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://apps-showcase.pages.dev/api/latest?repo=sadiq-al-muslim',
+      expect.objectContaining({ signal: expect.anything() })
+    );
   });
 
   it('returns null when the update was dismissed for today', async () => {

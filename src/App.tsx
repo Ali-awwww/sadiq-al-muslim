@@ -192,26 +192,24 @@ function AppShell() {
         now.getMinutes()
       ).padStart(2, '0')}`;
       const todayStr = getTodayDateString();
-      if (
-        khatma.reminderEnabled &&
-        hhmm === khatma.reminderTime &&
-        lastNotifiedDateRef.current !== todayStr
-      ) {
-        lastNotifiedDateRef.current = todayStr;
+      // إشعار الورد اليومي (الوقتان الأول والثاني): مرة واحدة
+      // لكل وقت في اليوم، بحارس التاريخ الخاص بكل وقت.
+      const notifyWirdOnce = (lastNotifiedRef: { current: string | null }) => {
+        if (lastNotifiedRef.current === todayStr) return;
+        lastNotifiedRef.current = todayStr;
         new Notification('صديق المسلم — حان وقت وردك اليومي', {
           body: `ابدأ قراءة وردك اليومي من الصفحة ${lastRead?.page ?? 1}.`,
         });
+      };
+      if (khatma.reminderEnabled && hhmm === khatma.reminderTime) {
+        notifyWirdOnce(lastNotifiedDateRef);
       }
       // 181: وقت التذكير الثاني (ويب).
       if (
         khatma.reminderEnabled2 &&
-        hhmm === (khatma.reminderTime2 ?? '20:00') &&
-        lastNotified2DateRef.current !== todayStr
+        hhmm === (khatma.reminderTime2 ?? '20:00')
       ) {
-        lastNotified2DateRef.current = todayStr;
-        new Notification('صديق المسلم — حان وقت وردك اليومي', {
-          body: `ابدأ قراءة وردك اليومي من الصفحة ${lastRead?.page ?? 1}.`,
-        });
+        notifyWirdOnce(lastNotified2DateRef);
       }
       // 181: تذكير الفوات المسائي (ويب) — فقط إن لم تُقرأ أي صفحة اليوم.
       if (

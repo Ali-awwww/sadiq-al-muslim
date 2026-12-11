@@ -105,7 +105,7 @@ export function SettingsView({
         setBackupNotice('تمت مشاركة النسخة الاحتياطية — احفظ الملف في مكان آمن.');
       } else {
         setBackupError(
-          'مشاركة الملفات غير مدعومة على هذا الجهاز — جرّب التصدير من تطبيق أندرويد.'
+          'مشاركة الملفات غير مدعومة على هذا الجهاز، فلا يمكن تصدير النسخة الاحتياطية منه حالياً.'
         );
       }
     } catch {
@@ -139,7 +139,7 @@ export function SettingsView({
         window.localStorage.setItem(key, JSON.stringify(value));
       }
     } catch {
-      setBackupError('تعذّر كتابة البيانات المستوردة — مساحة التخزين ممتلئة؟');
+      setBackupError('تعذّر إكمال كتابة البيانات المستوردة.');
       setPendingImport(null);
       return;
     }
@@ -156,9 +156,6 @@ export function SettingsView({
         <h1 className="text-xl sm:text-2xl font-bold text-black dark:text-white">
           الإعدادات
         </h1>
-        <p className="mt-1 text-xs sm:text-sm text-neutral-500 dark:text-neutral-400">
-          تخصيص المظهر، الخط، القارئ الافتراضي، وإدارة البيانات المحفوظة
-        </p>
       </header>
 
       {/* Theme Selector */}
@@ -195,7 +192,7 @@ export function SettingsView({
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-black dark:text-white">حجم خط المصحف</h2>
           <span className="text-xs font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
-            {toArabicDigits(settings.fontSize)} px
+            {toArabicDigits(settings.fontSize)}
           </span>
         </div>
 
@@ -208,9 +205,10 @@ export function SettingsView({
                 fontSize: Math.max(18, prev.fontSize - 2),
               }))
             }
-            className="flex h-10 w-12 items-center justify-center rounded-xl border border-neutral-200 text-xs font-bold dark:border-neutral-800"
+            aria-label="تصغير حجم الخط"
+            className="flex h-10 min-w-12 px-2 items-center justify-center rounded-xl border border-neutral-200 text-xs font-bold dark:border-neutral-800"
           >
-            A-
+            تصغير
           </button>
           <input
             type="range"
@@ -235,9 +233,10 @@ export function SettingsView({
                 fontSize: Math.min(38, prev.fontSize + 2),
               }))
             }
-            className="flex h-10 w-12 items-center justify-center rounded-xl border border-neutral-200 text-sm font-bold dark:border-neutral-800"
+            aria-label="تكبير حجم الخط"
+            className="flex h-10 min-w-12 px-2 items-center justify-center rounded-xl border border-neutral-200 text-xs font-bold dark:border-neutral-800"
           >
-            A+
+            تكبير
           </button>
         </div>
 
@@ -279,7 +278,7 @@ export function SettingsView({
               ))
             ) : (
               <option value={settings.defaultReciterId}>
-                القارئ رقم {toArabicDigits(settings.defaultReciterId)}
+                جارٍ تحميل قائمة القرّاء…
               </option>
             )}
           </select>
@@ -295,7 +294,7 @@ export function SettingsView({
           }
           className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
         >
-          <span>تفعيل ألوان التجويد التقريبية افتراضياً</span>
+          <span>ألوان التجويد التقريبية</span>
           <span
             className={`flex h-6 w-6 items-center justify-center rounded-full border ${
               settings.tajweedEnabled
@@ -347,7 +346,7 @@ export function SettingsView({
             aria-pressed={settings.autoScrollEnabled ?? false}
             className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
           >
-            <span>تمرير تلقائي في الوضع النصي (بلا صوت)</span>
+            <span>تمرير تلقائي في الوضع النصي (يتوقف أثناء التلاوة)</span>
             <span
               className={`flex h-6 w-6 items-center justify-center rounded-full border ${
                 settings.autoScrollEnabled
@@ -359,10 +358,11 @@ export function SettingsView({
             </span>
           </button>
           {settings.autoScrollEnabled && (
-            <div className="flex items-center gap-3 px-1">
+            <div className="flex flex-wrap items-center gap-3 px-1">
               <span className="text-xs text-neutral-500 dark:text-neutral-400">
                 سرعة التمرير
               </span>
+              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">بطيء</span>
               <div className="flex flex-wrap gap-1.5">
                 {[1, 2, 3, 4, 5].map((speed) => (
                   <button
@@ -385,6 +385,7 @@ export function SettingsView({
                   </button>
                 ))}
               </div>
+              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">سريع</span>
             </div>
           )}
         </div>
@@ -400,7 +401,7 @@ export function SettingsView({
           aria-pressed={settings.spreadEnabled ?? false}
           className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
         >
-          <span>عرض صفحتين متجاورتين في الوضع الأفقي</span>
+          <span>العرض المزدوج (صفحتان) في الوضع الأفقي</span>
           <span
             className={`flex h-6 w-6 items-center justify-center rounded-full border ${
               settings.spreadEnabled
@@ -412,8 +413,7 @@ export function SettingsView({
           </span>
         </button>
         <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-          يعمل العرض المزدوج في الوضع الأفقي على الشاشات العريضة فقط؛
-          والصفحة الأولى (الفاتحة) تبقى منفردة.
+          للشاشات العريضة فقط، والفاتحة تبقى منفردة.
         </p>
       </section>
 
@@ -422,14 +422,13 @@ export function SettingsView({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-black dark:text-white">
-              ذاكرة التخزين المؤقت (القراءة والاستماع دون اتصال)
+              ذاكرة التخزين المؤقت
             </h2>
-            {cacheStats && (
-              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
-                الصفحات والسور والتفاسير المحفوظة: {toArabicDigits(cacheStats.textEntries)}{' '}
-                · الملفات الصوتية المحفوظة: {toArabicDigits(cacheStats.audioEntries)}
-              </p>
-            )}
+            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
+              {cacheStats
+                ? `نصوص محفوظة: ${toArabicDigits(cacheStats.textEntries)} · صوتيات محفوظة: ${toArabicDigits(cacheStats.audioEntries)}`
+                : 'جارٍ حساب المحفوظ…'}
+            </p>
           </div>
         </div>
 
@@ -449,7 +448,7 @@ export function SettingsView({
           </button>
           {clearedNotice && (
             <span className="text-xs font-semibold text-black dark:text-white">
-              تم مسح الذاكرة المؤقتة بنجاح
+              تم مسح ذاكرة التخزين المؤقت بنجاح
             </span>
           )}
         </div>
@@ -461,9 +460,8 @@ export function SettingsView({
           نسخة احتياطية
         </h2>
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          تصدير العلامات والتقدم والإعدادات كملف، واستيراده لاحقاً
-          (مثلاً بعد تحديث أو على هاتف آخر). الاستيراد يكتب فوق
-          البيانات الحالية بعد تأكيدك.
+          تصدير العلامات والتقدم والإعدادات كملف لاستيراده لاحقاً،
+          مثلاً على هاتف آخر.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -598,7 +596,7 @@ export function SettingsView({
                 apkUrl={latestUpdate.apkUrl}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-black"
               >
-                <span>تحديث</span>
+                <span>تحديث التطبيق إلى {latestUpdate.version}</span>
                 <ExternalLink className="h-4 w-4 shrink-0" />
               </UpdateInstallButton>
             </div>
@@ -612,10 +610,8 @@ export function SettingsView({
           عن تطبيق صديق المسلم ومصادر البيانات
         </h2>
         <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          يعتمد التطبيق بشكل كامل على جلب النص القرآني العثماني، والتفسير، والتلاوات
-          الصوتية الحية من المصادر الموثوقة التالية دون أي نصوص مخزنة مسبقاً أو
-          مصطنعة. التفسير الافتراضي هو تفسير ابن كثير من منصة Quran.com، مع إتاحة
-          التفاسير الأخرى (الميسر، القرطبي، الجلالين، البغوي، الوسيط) من AlQuran Cloud.
+          يجلب التطبيق النص القرآني العثماني والتفسير والتلاوات من المصادر
+          التالية، ويحفظ بعضها على جهازك للقراءة والاستماع دون اتصال.
         </p>
         <div>
           <button
@@ -625,14 +621,14 @@ export function SettingsView({
             }
             className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-black"
           >
-            <span>تطبيقاتنا</span>
+            <span>معرض تطبيقاتنا</span>
             <ExternalLink className="h-4 w-4 shrink-0" />
           </button>
         </div>
         <ul className="space-y-2 text-xs">
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              تفسير ابن كثير الافتراضي (Quran.com v4)
+              تفسير ابن كثير الافتراضي — Quran.com
             </span>
             <a
               href="https://api.quran.com/api/v4/tafsirs/14"
@@ -647,7 +643,7 @@ export function SettingsView({
           </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              النص العثماني والتفاسير الأخرى والبحث (AlQuran Cloud)
+              النص العثماني والتفاسير الأخرى والبحث — AlQuran Cloud
             </span>
             <a
               href={ALQURAN_BASE}
@@ -662,7 +658,7 @@ export function SettingsView({
           </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              التلاوات الصوتية للقرّاء (MP3Quran v3)
+              التلاوات الصوتية للقرّاء — MP3Quran
             </span>
             <a
               href={MP3QURAN_RECITERS_URL}
@@ -677,11 +673,18 @@ export function SettingsView({
           </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              عينات تلاوة الآيات الفردية (Islamic Network CDN)
+              عينات تلاوة الآيات الفردية — Islamic Network CDN
             </span>
-            <span dir="ltr" className="text-neutral-500 dark:text-neutral-400 break-all">
-              {DEFAULT_AYAH_SAMPLE_FALLBACK.url}
-            </span>
+            <a
+              href={DEFAULT_AYAH_SAMPLE_FALLBACK.url}
+              target="_blank"
+              rel="noreferrer"
+              dir="ltr"
+              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+            >
+              <span>{DEFAULT_AYAH_SAMPLE_FALLBACK.url}</span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
           </li>
         </ul>
       </section>

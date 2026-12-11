@@ -54,10 +54,11 @@ export interface FetchResult<T> {
 const FETCH_TIMEOUT_MS = 30000;
 
 /**
- * fetch بمهلة 30 ثانية (نمط updateCheck.ts) — يرمي خطأ عند انتهاء المهلة
- * بدل التعليق إلى الأبد على الاتصالات البطيئة.
+ * fetch بمهلة 30 ثانية — يرمي خطأ عند انتهاء المهلة بدل التعليق
+ * إلى الأبد على الاتصالات البطيئة. مُصدَّرة ليستخدمها فحص
+ * التحديث (updateCheck.ts) بدل نسخته اليدوية.
  */
-async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {

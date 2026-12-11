@@ -22,7 +22,7 @@ export const TAJWEED_LEGEND: Array<{
   {
     rule: 'madd',
     label: 'المدود',
-    description: 'حروف المد وعلامات المد (~، آ، الألف الخنجرية)',
+    description: 'حروف المد، وعلامة المد فوق الحرف، وآ، والألف الخنجرية',
     lightColor: '#b91c1c',
     darkColor: '#f87171',
   },

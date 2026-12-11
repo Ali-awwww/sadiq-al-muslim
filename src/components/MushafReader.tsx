@@ -5,7 +5,6 @@ import {
   List,
   Loader2,
   MoreHorizontal,
-  Pause,
   Play,
   RotateCcw,
   Search,
@@ -152,6 +151,7 @@ export function MushafReader({
   const [indexTab, setIndexTab] = useState<'surah' | 'juz' | 'page'>('surah');
   const [surahFilter, setSurahFilter] = useState('');
   const [pageJumpInput, setPageJumpInput] = useState(String(currentPage));
+  const [pageJumpError, setPageJumpError] = useState<string | null>(null);
 
   const [reciterSheetOpen, setReciterSheetOpen] = useState(false);
 
@@ -858,8 +858,7 @@ export function MushafReader({
     nextPageStartRef?.ayah,
   ]);
 
-  const handleSearchSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runSearch = async () => {
     if (!searchQuery.trim()) return;
     setSearching(true);
     setSearchError(null);
@@ -874,6 +873,11 @@ export function MushafReader({
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runSearch();
   };
 
   const handleJumpToMatch = (match: SearchMatch) => {
@@ -893,8 +897,11 @@ export function MushafReader({
     // الأرقام العربية (١٢٣) تُحوَّل إلى لاتينية أولاً — Number('١٢') = NaN.
     const num = parsePageNumber(pageJumpInput);
     if (num !== null && num >= 1 && num <= 604) {
+      setPageJumpError(null);
       setActiveModal(null);
       onChangePage(num);
+    } else {
+      setPageJumpError('أدخل رقم صفحة صحيحاً بين ١ و٦٠٤.');
     }
   };
 
@@ -1217,9 +1224,6 @@ export function MushafReader({
           autoScrollEnabled={autoScrollEnabled}
           autoScrollSpeed={autoScrollSpeed}
           onVisiblePageChange={handleTextVisiblePageChange}
-          onListen={() => void handlePlayPageSurah()}
-          listenReciterName={currentReciter?.name ?? null}
-          isListening={isPlayingCurrentPage}
           onToggleControls={() =>
             setControlsVisible((prev) => {
               if (prev) clearHideTimer();
@@ -1474,7 +1478,7 @@ export function MushafReader({
               >
                 <BookOpenText className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  متابعة من حيث توقفت — {resumeTarget.surahName} ص{' '}
+                  متابعة من حيث توقفت — {resumeTarget.surahName}، ص{' '}
                   {toArabicDigits(resumeTarget.page)}
                 </span>
               </button>
@@ -1504,7 +1508,7 @@ export function MushafReader({
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-black px-3.5 py-1.5 text-xs font-bold text-white dark:bg-white dark:text-black transition-transform active:scale-95"
             >
               <Play className="h-3.5 w-3.5 shrink-0" />
-              <span>تشغيل من هذه الصفحة</span>
+              <span>استمع من هذه الصفحة</span>
             </button>
             <button
               type="button"
@@ -1514,7 +1518,7 @@ export function MushafReader({
               }}
               className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-900"
             >
-              <span>متابعة التلاوة (ص {toArabicDigits(audioPage)})</span>
+              <span>الانتقال إلى صفحة التلاوة (ص {toArabicDigits(audioPage)})</span>
             </button>
           </div>
         </div>
@@ -1562,7 +1566,7 @@ export function MushafReader({
                   setActiveModal('index');
                 }}
                 className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center transition-all hover:bg-neutral-100 active:scale-98 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
-                aria-label="محدد السورة والفهرس"
+                aria-label={`السورة والجزء: ${primarySurah.surahName}، الجزء ${toArabicDigits(currentJuz)}`}
               >
                 <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                   السورة والجزء
@@ -1579,11 +1583,12 @@ export function MushafReader({
               <button
                 type="button"
                 onClick={() => {
+                  setPageJumpError(null);
                   setIndexTab('page');
                   setActiveModal('index');
                 }}
                 className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center transition-all hover:bg-neutral-100 active:scale-98 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
-                aria-label="رقم الصفحة الحالية"
+                aria-label={`الصفحة الحالية: ${toArabicDigits(currentPage)} من ${toArabicDigits(604)}`}
               >
                 <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                   الصفحة الحالية
@@ -1591,60 +1596,11 @@ export function MushafReader({
                 <span className="font-bold text-lg text-black dark:text-white">
                   {toArabicDigits(currentPage)} / {toArabicDigits(604)}
                 </span>
-                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                  انقر لفتح الفهرس
-                </span>
               </button>
 
-              {/* Tile 3: Page Jump */}
-              <div className="col-span-2 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
-                <span className="mb-2 block text-center text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                  انتقال سريع إلى صفحة
-                </span>
-                <form onSubmit={handlePageJumpSubmit} className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={pageJumpInput}
-                    onChange={(e) => setPageJumpInput(e.target.value)}
-                    placeholder="رقم الصفحة (1-604)"
-                    aria-label="رقم الصفحة للانتقال إليها"
-                    className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-center text-sm font-semibold text-black focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-white dark:focus:border-white"
-                  />
-                  <button
-                    type="submit"
-                    className="shrink-0 rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 active:scale-95 dark:bg-white dark:text-black"
-                  >
-                    انتقال
-                  </button>
-                </form>
-              </div>
-
-              {/* Tile 4: Listen from this page */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveModal(null);
-                  void handlePlayPageSurah();
-                }}
-                className="col-span-2 flex min-h-[64px] flex-row items-center justify-center gap-2 rounded-2xl bg-black px-4 py-3 text-center text-white transition-all hover:opacity-90 active:scale-98 dark:bg-white dark:text-black"
-                aria-label={isPlayingCurrentPage ? 'إيقاف التلاوة مؤقتاً' : 'استمع من هذه الصفحة'}
-              >
-                {isPlayingCurrentPage ? (
-                  <Pause className="h-5 w-5 shrink-0" />
-                ) : (
-                  <Play className="h-5 w-5 shrink-0" />
-                )}
-                <span className="text-sm font-bold">
-                  {isPlayingCurrentPage ? 'إيقاف مؤقت' : 'استمع من هذه الصفحة'}
-                </span>
-                {currentReciter && (
-                  <span className="text-xs font-medium opacity-70">
-                    · {currentReciter.name}
-                  </span>
-                )}
-              </button>
-
+              {/* لا بلاطة قفز ولا بلاطة استماع هنا: القفز في تبويب
+                  «الصفحة» بالفهرس، والاستماع في الشريط العلوي —
+                  نسخة واحدة لكل فعل. */}
               {/* Tile 5: Text mode / Page-image mode toggle */}
               <button
                 type="button"
@@ -1668,16 +1624,17 @@ export function MushafReader({
                 </span>
               </button>
 
-              {/* Tile 6: Text size (opens the size slider) */}
+              {/* Tile 6: Size slider — text size in text mode, page
+                  display width in page-image mode (same setting). */}
               <button
                 type="button"
                 onClick={() => setActiveModal('zoom')}
                 className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center transition-all hover:bg-neutral-100 active:scale-98 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
-                aria-label="حجم النص"
+                aria-label={textMode ? 'حجم النص' : 'حجم عرض الصفحة'}
               >
                 <ZoomIn className="h-6 w-6 text-black dark:text-white" />
                 <span className="text-sm font-bold text-black dark:text-white">
-                  حجم النص
+                  {textMode ? 'حجم النص' : 'حجم عرض الصفحة'}
                 </span>
                 <span className="text-xs text-neutral-600 dark:text-neutral-300">
                   {toArabicDigits(pageZoom)}%
@@ -1694,9 +1651,6 @@ export function MushafReader({
                 <Search className="h-6 w-6 text-black dark:text-white" />
                 <span className="text-sm font-bold text-black dark:text-white">
                   بحث
-                </span>
-                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                  ابحث عن كلمة أو جملة
                 </span>
               </button>
 
@@ -1757,10 +1711,10 @@ export function MushafReader({
                   className={`h-6 w-6 ${isPageCompleted ? 'text-emerald-700 dark:text-emerald-400' : 'text-black dark:text-white'}`}
                 />
                 <span className="text-sm font-bold text-black dark:text-white">
-                  {isPageCompleted ? 'أُتممت ✓' : 'أتممت الصفحة'}
+                  {isPageCompleted ? 'أُتممت' : 'إتمام الصفحة'}
                 </span>
                 <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                  {isPageCompleted ? 'تُحسب في الختمة' : 'سجّلها في الختمة'}
+                  {isPageCompleted ? 'محسوبة في الختمة' : 'سجّلها في الختمة'}
                 </span>
               </button>
             </div>
@@ -1851,6 +1805,9 @@ export function MushafReader({
                       surah.number,
                       startPage
                     );
+                    const revelationLabel = getRevelationLabel(
+                      surah.revelationType
+                    );
                     return (
                       <button
                         key={surah.number}
@@ -1870,7 +1827,7 @@ export function MushafReader({
                               {surah.name}
                             </div>
                             <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                              {getRevelationLabel(surah.revelationType)} ·{' '}
+                              {revelationLabel ? `${revelationLabel} · ` : ''}
                               {toArabicDigits(surah.numberOfAyahs)} آية
                             </div>
                           </div>
@@ -1879,7 +1836,7 @@ export function MushafReader({
                           <span>ص {toArabicDigits(startPage)}</span>
                           {savedResume && savedResume.page !== startPage && (
                             <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-bold text-white dark:bg-white dark:text-black">
-                              متابعة ص {toArabicDigits(savedResume.page)}
+                              متابعة من حيث توقفت — ص {toArabicDigits(savedResume.page)}
                             </span>
                           )}
                         </span>
@@ -1935,8 +1892,12 @@ export function MushafReader({
                     type="text"
                     inputMode="numeric"
                     value={pageJumpInput}
-                    onChange={(e) => setPageJumpInput(e.target.value)}
+                    onChange={(e) => {
+                      setPageJumpInput(e.target.value);
+                      setPageJumpError(null);
+                    }}
                     aria-label="رقم الصفحة للانتقال إليها"
+                    aria-invalid={pageJumpError !== null}
                     className="flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base font-bold tabular-nums text-black focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-white dark:focus:border-white"
                   />
                   <button
@@ -1946,6 +1907,14 @@ export function MushafReader({
                     انتقال
                   </button>
                 </div>
+                {pageJumpError && (
+                  <p
+                    role="alert"
+                    className="text-sm font-semibold text-red-600 dark:text-red-400"
+                  >
+                    {pageJumpError}
+                  </p>
+                )}
               </form>
             )}
           </div>
@@ -2002,12 +1971,27 @@ export function MushafReader({
                 <span>جارٍ البحث...</span>
               </div>
             ) : searchError ? (
-              <div className="py-8 text-center text-sm text-neutral-700 dark:text-neutral-300">
-                {searchError}
+              <div className="flex flex-col items-center justify-center py-8 gap-3 text-center">
+                <p className="text-sm text-neutral-700 dark:text-neutral-300">
+                  {searchError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void runSearch()}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>إعادة المحاولة</span>
+                </button>
               </div>
             ) : searchedOnce && searchResults.length === 0 ? (
               <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
                 لا توجد نتائج مطابقة لهذا البحث.
+              </div>
+            ) : !searchedOnce ? (
+              <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
+                ابحث عن كلمة أو جملة في نص المصحف، ثم اضغط أي نتيجة
+                للانتقال إلى صفحتها.
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto divide-y divide-neutral-200 dark:divide-neutral-800">

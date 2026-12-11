@@ -9,11 +9,25 @@
  *   <a download> (البند 166 أثبت أنه لا يحفظ شيئاً في WebView).
  * - الاستيراد بتحقق صارم من المخطط والإصدار + تأكيد قبل الكتابة
  *   فوق بيانات قائمة + إعادة مزامنة التذكير بعد الاستيراد.
- * - المجموعة المصدَّرة: مفاتيح localStorage الخمسة في App.tsx
- *   + مفتاح مؤقت النوم؛ IndexedDB (صوت/آيات) قابلة لإعادة
- *   التوليد فتُستثنى. لا أسرار في أي منها.
+ * - المجموعة المصدَّرة: كل مفاتيح localStorage التي تحمل بيانات
+ *   أنشأها المستخدم أو إعداداته (الإعدادات، العلامات، آخر قراءة،
+ *   الختمة، تكبير المصحف، قوائم التشغيل، السور المفضلة، سرعة
+ *   التشغيل، قائمة التكرار، الاستئناف حسب السورة، وضع النوم
+ *   ومؤقته). المستثنى عمداً: حالة فحص التحديث (آخر فحص/«لا
+ *   تذكرني اليوم»)، علم إتمام الإعداد الأولي، وآية اليوم
+ *   المحفوظة — حالة عابرة أو ذاكرة قابلة لإعادة التوليد،
+ *   وكذلك IndexedDB (صوت/آيات). لا أسرار في أي منها.
+ * - توافق النسخ القديمة: النسخة بلا المفاتيح الأحدث تُستعاد
+ *   كما هي (الاستيراد يقرأ المفاتيح الحاضرة فقط)، وإصدار
+ *   المخطط يبقى 1.
  */
-import { SLEEP_TIMER_KEY } from './audioPlayback';
+import {
+  PLAYBACK_SPEED_KEY,
+  SLEEP_MODE_KEY,
+  SLEEP_TIMER_KEY,
+} from './audioPlayback';
+import { FAVOURITE_SURAHS_KEY, SURAH_PLAYLISTS_KEY } from './playlists';
+import { RESUME_BY_SURAH_KEY } from './resumeReading';
 
 export const BACKUP_FORMAT_VERSION = 1;
 export const BACKUP_FILENAME = 'sadiq-al-muslim-backup.json';
@@ -25,6 +39,14 @@ export const BACKUP_KEYS = [
   'sadiq_last_read_v1',
   'sadiq_khatma_v1',
   'sadiq_mushaf_zoom_v1',
+  SURAH_PLAYLISTS_KEY,
+  FAVOURITE_SURAHS_KEY,
+  PLAYBACK_SPEED_KEY,
+  // قائمة التكرار: لا ثابت مُصدَّر لها (سلسلة حرفية في
+  // AudioContext) فتُكتب حرفياً هنا.
+  'sadiq_repeat_queue_v1',
+  RESUME_BY_SURAH_KEY,
+  SLEEP_MODE_KEY,
   SLEEP_TIMER_KEY,
 ] as const;
 

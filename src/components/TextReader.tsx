@@ -11,7 +11,6 @@ import {
   toArabicDigits,
 } from '../lib/arabic';
 import type { Ayah, QuranMeta, SurahData } from '../types/quran';
-import { ListenButton } from './ListenButton';
 import { TajweedText } from './TajweedText';
 
 interface TextReaderProps {
@@ -38,16 +37,8 @@ interface TextReaderProps {
   autoScrollSpeed?: number;
   onVisiblePageChange: (page: number) => void;
   onToggleControls: () => void;
-  /**
-   * زر «استمع» (1.4.16): المعالج الواحد من MushafReader
-   * (handlePlayPageSurah) — يُمرَّر هنا بدل بناء محرك ثانٍ.
-   * اختياري ليبقى TextReader قابلاً للاختبار وحده.
-   */
-  onListen?: () => void;
-  /** اسم القارئ الافتراضي الحالي لعرضه بجانب زر «استمع». */
-  listenReciterName?: string | null;
-  /** هل تُرتَّل هذه السورة الآن؟ */
-  isListening?: boolean;
+  // زر «استمع» في الشريط العلوي وحده (MushafReader) — لا نسخة
+  // ثانية في بطاقة الترويسة هنا حتى لا يتكرر الفعل نفسه.
 }
 
 /** Text-mode font size: settings base (px) scaled by the zoom percent. */
@@ -110,9 +101,6 @@ export function TextReader({
   autoScrollSpeed = 2,
   onVisiblePageChange,
   onToggleControls,
-  onListen,
-  listenReciterName = null,
-  isListening = false,
 }: TextReaderProps) {
   const [surahData, setSurahData] = useState<SurahData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,21 +145,34 @@ export function TextReader({
     }
   }, [surahNumber]);
 
+  // جلب التفسير في دالة واحدة (B8): يستخدمها أثر تغيّر الآية
+  // وزر إعادة المحاولة معاً. ترجع دالة إلغاء حتى لا يكتب طلب
+  // قديم فوق تفسير آية أحدث.
   const loadTafsirFor = useCallback(
     (ayahNumberInSurah: number) => {
+      let cancelled = false;
       setTafsirLoading(true);
       setTafsirError(null);
       setTafsirHtml(null);
       void fetchIbnKathirByAyah(surahNumber, ayahNumberInSurah)
-        .then((res) => setTafsirHtml(sanitizeTafsirHtml(res.data.text)))
-        .catch((err: unknown) => {
-          setTafsirError(
-            err instanceof Error
-              ? err.message
-              : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
-          );
+        .then((res) => {
+          if (!cancelled) setTafsirHtml(sanitizeTafsirHtml(res.data.text));
         })
-        .finally(() => setTafsirLoading(false));
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            setTafsirError(
+              err instanceof Error
+                ? err.message
+                : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setTafsirLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
     },
     [surahNumber]
   );
@@ -185,30 +186,8 @@ export function TextReader({
       setTafsirLoading(false);
       return;
     }
-    let cancelled = false;
-    setTafsirLoading(true);
-    setTafsirError(null);
-    setTafsirHtml(null);
-    void fetchIbnKathirByAyah(surahNumber, selectedAyah.numberInSurah)
-      .then((res) => {
-        if (!cancelled) setTafsirHtml(sanitizeTafsirHtml(res.data.text));
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setTafsirError(
-            err instanceof Error
-              ? err.message
-              : 'تعذر تحميل التفسير. تحقق من الاتصال بالإنترنت.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setTafsirLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedAyah, surahNumber]);
+    return loadTafsirFor(selectedAyah.numberInSurah);
+  }, [selectedAyah, loadTafsirFor]);
 
   useEffect(() => {
     setSelectedGlobal(null);
@@ -302,10 +281,12 @@ export function TextReader({
         ayahNumber: selectedAyah.numberInSurah,
         darkMode: isDark,
       });
-      setShareFeedback('تم تجهيز صورة الآية للمشاركة');
+      // shareAyahAsImage يشارك عبر نافذة النظام إن توفرت، وإلا
+      // ينزّل الصورة على الجهاز — فالرسالة تذكر النتيجتين بصدق.
+      setShareFeedback('تمت مشاركة صورة الآية أو تنزيلها على جهازك');
       setTimeout(() => setShareFeedback(null), 3000);
     } catch {
-      setShareFeedback('تعذّر تصدير ومشاركة صورة الآية');
+      setShareFeedback('تعذّرت مشاركة صورة الآية أو تنزيلها');
       setTimeout(() => setShareFeedback(null), 3000);
     } finally {
       setSharingAyah(false);
@@ -364,6 +345,10 @@ export function TextReader({
   };
 
   const fontSizePx = computeTextFontSizePx(baseFontSizePx, textSizePercent);
+  // فارغة عند غياب نوع النزول أو جهله — لا فاصل «·» معلّقاً عندها.
+  const revelationLabel = surahData
+    ? getRevelationLabel(surahData.revelationType)
+    : '';
 
   const firstAyah = surahData?.ayahs[0] ?? null;
   const firstAyahDisplay =
@@ -446,21 +431,9 @@ export function TextReader({
             <div className="mb-6 rounded-2xl border border-amber-900/20 bg-amber-100/50 px-4 py-3 text-center dark:border-amber-200/20 dark:bg-amber-200/10">
               <div className="font-quran text-xl font-bold">{surahName}</div>
               <div className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
-                {getRevelationLabel(surahData.revelationType)} ·{' '}
+                {revelationLabel ? `${revelationLabel} · ` : ''}
                 {toArabicDigits(surahData.numberOfAyahs)} آية
               </div>
-              {/* زر «استمع» المباشر (1.4.16): السورة الحالية بالقارئ
-                  الافتراضي — المعالج نفسه المستخدم في وضع الصورة. */}
-              {onListen && (
-                <div className="mt-3 flex justify-center">
-                  <ListenButton
-                    surahName={surahName}
-                    reciterName={listenReciterName}
-                    isPlaying={isListening}
-                    onListen={onListen}
-                  />
-                </div>
-              )}
             </div>
 
             {/* Basmala as its own centred line (surahs 2..114 except 9) */}
@@ -667,8 +640,6 @@ export function TextReader({
             hasActiveAudio ? 'bottom-[136px]' : ''
           }`}
         >
-          <span>{surahName}</span>
-          <span className="text-neutral-400 dark:text-neutral-500">·</span>
           <span>
             صفحة {toArabicDigits(visibleInfo.page)} / {toArabicDigits(604)}
           </span>

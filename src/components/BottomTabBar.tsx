@@ -1,4 +1,4 @@
-import { BookOpen, CheckCircle2, Headphones, Layers, Settings } from 'lucide-react';
+import { BookOpen, BookOpenText, CheckCircle2, Headphones, Settings } from 'lucide-react';
 import type { AppTab } from '../types/quran';
 
 interface BottomTabBarProps {
@@ -9,7 +9,7 @@ interface BottomTabBarProps {
 const TABS: Array<{ id: AppTab; label: string; icon: typeof BookOpen }> = [
   { id: 'mushaf', label: 'المصحف', icon: BookOpen },
   { id: 'reciters', label: 'القرّاء', icon: Headphones },
-  { id: 'understanding', label: 'التفسير', icon: Layers },
+  { id: 'understanding', label: 'التفسير', icon: BookOpenText },
   { id: 'khatma', label: 'الختمة', icon: CheckCircle2 },
   { id: 'settings', label: 'الإعدادات', icon: Settings },
 ];

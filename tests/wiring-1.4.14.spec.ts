@@ -42,7 +42,7 @@ describe('153 - search / bookmarks / page-complete are reachable from the reader
     expect(reader).toContain('aria-pressed={isPageBookmarked}');
     expect(reader).toContain('aria-pressed={isPageCompleted}');
     expect(reader).toContain("isPageBookmarked ? 'محفوظة' : 'حفظ الصفحة'");
-    expect(reader).toContain("isPageCompleted ? 'أُتممت ✓' : 'أتممت الصفحة'");
+    expect(reader).toContain("isPageCompleted ? 'أُتممت' : 'إتمام الصفحة'");
   });
 
   it('search results are paged with a show-more button (171), not hard-capped at 60', () => {

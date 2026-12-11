@@ -116,7 +116,7 @@ describe('143 - en.sahih translation option in UnderstandingView', () => {
       expect(screen.getByText('تفسير الفاتحة')).toBeTruthy();
     });
 
-    const select = screen.getByLabelText('اختيار كتاب التفسير');
+    const select = screen.getByLabelText('اختيار التفسير أو الترجمة');
     const translationOption = screen.getByRole('option', {
       name: /ترجمة صحيح الدولية/,
     });

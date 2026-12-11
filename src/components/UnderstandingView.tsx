@@ -13,6 +13,7 @@ import {
   fetchSurahUthmani,
   fetchTafsir,
   fetchTranslation,
+  getAyahSampleAudio,
   TAFSIR_EDITIONS,
   TRANSLATION_EDITIONS,
 } from '../lib/api';
@@ -74,8 +75,14 @@ export function UnderstandingView({
     }
   }, [initialSurah, initialAyah]);
 
-  const totalAyahsInSurah = uthmaniData?.numberOfAyahs ?? 7;
-  const safeAyahNum = Math.max(1, Math.min(totalAyahsInSurah, selectedAyahNum));
+  // لا احتياطي بعدد آيات سورة أخرى: قبل وصول بيانات السورة المختارة
+  // يبقى العدد مجهولاً (null) ويُعطَّل منسدل الآية بدل عرض خيارات خاطئة.
+  const uthmaniForSelected =
+    uthmaniData?.number === selectedSurah ? uthmaniData : null;
+  const totalAyahsInSurah = uthmaniForSelected?.numberOfAyahs ?? null;
+  const safeAyahNum = totalAyahsInSurah
+    ? Math.max(1, Math.min(totalAyahsInSurah, selectedAyahNum))
+    : Math.max(1, selectedAyahNum);
 
   const loadSurah = useCallback(async (surahNum: number) => {
     setUthmaniLoading(true);
@@ -170,10 +177,14 @@ export function UnderstandingView({
         ayahNumber: safeAyahNum,
         darkMode: isDark,
       });
-      setShareFeedback('تم تجهيز صورة الآية للمشاركة');
-      setTimeout(() => setShareFeedback(null), 3000);
+      // shareAyahAsImage تفتح نافذة المشاركة إن توفرت، وإلا تنزّل
+      // الصورة إلى الجهاز — الرسالة تقول الاحتمالين بلا ادعاء مشاركة.
+      setShareFeedback(
+        'جُهّزت صورة الآية: فُتحت نافذة المشاركة إن توفرت في جهازك، وإلا نُزّلت الصورة إلى جهازك.'
+      );
+      setTimeout(() => setShareFeedback(null), 6000);
     } catch {
-      setShareFeedback('تعذّر تصدير ومشاركة صورة الآية');
+      setShareFeedback('تعذّر تجهيز صورة الآية للمشاركة أو التنزيل.');
       setTimeout(() => setShareFeedback(null), 3000);
     } finally {
       setSharingAyah(false);
@@ -189,8 +200,27 @@ export function UnderstandingView({
   const currentEditionDef =
     TRANSLATION_EDITIONS.find((e) => e.id === tafsirEdition) ??
     TAFSIR_EDITIONS.find((e) => e.id === tafsirEdition);
-  const currentEditionLabel = currentEditionDef?.label ?? tafsirContent?.editionName ?? 'تفسير ابن كثير';
   const isTranslationEdition = tafsirEdition === 'en.sahih';
+  const currentEditionLabel =
+    currentEditionDef?.label ??
+    tafsirContent?.editionName ??
+    (isTranslationEdition ? 'الترجمة' : 'التفسير');
+  // اسم صوت عينة الآية كما يختاره playAyahSample (القارئ الافتراضي
+  // من الإعدادات، أو الصوت الاحتياطي إن لم تتوفر عينات له).
+  const sampleReciterName = useMemo(() => {
+    let reciterId = 112;
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem('sadiq_settings_v1') || 'null'
+      ) as { defaultReciterId?: number } | null;
+      if (stored && typeof stored.defaultReciterId === 'number') {
+        reciterId = stored.defaultReciterId;
+      }
+    } catch {
+      reciterId = 112;
+    }
+    return getAyahSampleAudio(reciterId, 1).reciterName;
+  }, []);
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 pt-5 pb-8">
@@ -198,16 +228,12 @@ export function UnderstandingView({
         <h1 className="text-xl sm:text-2xl font-bold text-black dark:text-white">
           التفسير
         </h1>
-        <p className="mt-1 text-xs sm:text-sm text-neutral-500 dark:text-neutral-400">
-          التفسير والتلوين التقريبي للتجويد
-        </p>
-
         {/* Sub-mode Segmented Control */}
         <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
           {(
             [
               { id: 'tafsir', label: 'التفسير' },
-              { id: 'tajweed', label: 'التجويد' },
+              { id: 'tajweed', label: 'تلوين أحكام التجويد' },
             ] as const
           ).map((tab) => (
             <button
@@ -238,23 +264,22 @@ export function UnderstandingView({
           <select
             id="understanding-surah"
             value={selectedSurah}
+            disabled={surahRefs.length === 0}
             onChange={(e) => {
               setSelectedSurah(Number(e.target.value));
               setSelectedAyahNum(1);
             }}
-            className="w-full min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
+            className="w-full min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white disabled:opacity-50"
           >
-            {surahRefs.length > 0
-              ? surahRefs.map((s) => (
-                  <option key={s.number} value={s.number}>
-                    {toArabicDigits(s.number)}. {s.name}
-                  </option>
-                ))
-              : Array.from({ length: 114 }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>
-                    سورة رقم {toArabicDigits(n)}
-                  </option>
-                ))}
+            {surahRefs.length > 0 ? (
+              surahRefs.map((s) => (
+                <option key={s.number} value={s.number}>
+                  {toArabicDigits(s.number)}. {s.name}
+                </option>
+              ))
+            ) : (
+              <option value={selectedSurah}>جارٍ تحميل قائمة السور...</option>
+            )}
           </select>
         </div>
 
@@ -269,14 +294,19 @@ export function UnderstandingView({
             <select
               id="understanding-ayah"
               value={safeAyahNum}
+              disabled={totalAyahsInSurah === null}
               onChange={(e) => setSelectedAyahNum(Number(e.target.value))}
-              className="w-full min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold tabular-nums text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
+              className="w-full min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-sm font-semibold tabular-nums text-black focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white disabled:opacity-50"
             >
-              {Array.from({ length: totalAyahsInSurah }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  الآية {toArabicDigits(n)}
-                </option>
-              ))}
+              {totalAyahsInSurah === null ? (
+                <option value={safeAyahNum}>جارٍ التحميل...</option>
+              ) : (
+                Array.from({ length: totalAyahsInSurah }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    الآية {toArabicDigits(n)}
+                  </option>
+                ))
+              )}
             </select>
           </div>
         )}
@@ -296,7 +326,7 @@ export function UnderstandingView({
             className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
           >
             <RotateCcw className="h-4 w-4" />
-            <span>إعادة المحاولة</span>
+            <span>إعادة تحميل السورة</span>
           </button>
         </div>
       ) : subMode === 'tafsir' ? (
@@ -314,10 +344,11 @@ export function UnderstandingView({
                     onClick={() =>
                       void playAyahSample(currentUthmaniAyah, uthmaniData?.name ?? '')
                     }
+                    aria-label={`استمع إلى هذه الآية فقط بصوت ${sampleReciterName}`}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
-                    <span>استماع (عينة)</span>
+                    <span>استمع إلى الآية · بصوت {sampleReciterName}</span>
                   </button>
                   <button
                     type="button"
@@ -357,7 +388,7 @@ export function UnderstandingView({
                 {currentEditionLabel}
               </h2>
               <select
-                aria-label="اختيار كتاب التفسير"
+                aria-label="اختيار التفسير أو الترجمة"
                 value={tafsirEdition}
                 onChange={(e) => setTafsirEdition(e.target.value)}
                 className="min-h-[44px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-semibold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
@@ -393,7 +424,11 @@ export function UnderstandingView({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>إعادة المحاولة</span>
+                  <span>
+                    {isTranslationEdition
+                      ? 'إعادة تحميل الترجمة'
+                      : 'إعادة تحميل التفسير'}
+                  </span>
                 </button>
               </div>
             ) : !tafsirContent?.text ? (
@@ -427,7 +462,15 @@ export function UnderstandingView({
                       onClick={() => setIsExpanded((prev) => !prev)}
                       className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-5 py-2 text-xs font-bold text-black dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                     >
-                      <span>{isExpanded ? 'عرض أقل' : isTranslationEdition ? 'عرض المزيد من الترجمة' : 'عرض المزيد من التفسير'}</span>
+                      <span>
+                        {isExpanded
+                          ? isTranslationEdition
+                            ? 'عرض أقل من الترجمة'
+                            : 'عرض أقل من التفسير'
+                          : isTranslationEdition
+                            ? 'عرض المزيد من الترجمة'
+                            : 'عرض المزيد من التفسير'}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -447,14 +490,17 @@ export function UnderstandingView({
             </button>
 
             <span className="text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400">
-              {toArabicDigits(safeAyahNum)} / {toArabicDigits(totalAyahsInSurah)}
+              {toArabicDigits(safeAyahNum)} /{' '}
+              {totalAyahsInSurah === null ? '…' : toArabicDigits(totalAyahsInSurah)}
             </span>
 
             <button
               type="button"
-              disabled={safeAyahNum >= totalAyahsInSurah}
+              disabled={totalAyahsInSurah === null || safeAyahNum >= totalAyahsInSurah}
               onClick={() =>
-                setSelectedAyahNum((a) => Math.min(totalAyahsInSurah, a + 1))
+                setSelectedAyahNum((a) =>
+                  totalAyahsInSurah === null ? a : Math.min(totalAyahsInSurah, a + 1)
+                )
               }
               className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-neutral-200 px-4 text-xs font-semibold text-black disabled:opacity-35 dark:border-neutral-800 dark:text-white"
             >
@@ -472,7 +518,8 @@ export function UnderstandingView({
                 تلوين أحكام التجويد (تقريبي)
               </div>
               <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                تمييز بصري مبني على قواعد الرسم العثماني للمساعدة في التلاوة
+                هذا المبدّل لهذه الزيارة فقط، ولا يغيّر إعداد ألوان التجويد
+                الدائم في الإعدادات.
               </div>
             </div>
             <button

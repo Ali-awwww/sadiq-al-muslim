@@ -188,9 +188,9 @@ describe('140 - streak and juz map in KhatmaView', () => {
       />
     );
 
-    expect(screen.getByText(/سلسلة القراءة: ٣ يوماً متتالية/)).toBeTruthy();
-    expect(screen.getByText(/أطول سلسلة: ٣ يوماً/)).toBeTruthy();
-    expect(screen.getByText('سلسلة القراءة وخريطة الأجزاء')).toBeTruthy();
+    expect(screen.getByText(/سلسلة القراءة: ٣ أيام متتالية/)).toBeTruthy();
+    expect(screen.getByText(/أطول سلسلة: ٣ أيام/)).toBeTruthy();
+    expect(screen.getByText('خريطة الأجزاء')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /الجزء ٢ — لم يبدأ/ }));
     expect(onJumpToPage).toHaveBeenCalledWith(22);
     fireEvent.click(screen.getByRole('button', { name: /الجزء ١ — ٥ من ٢١ صفحة/ }));

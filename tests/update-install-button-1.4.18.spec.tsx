@@ -39,11 +39,11 @@ describe('159 - shared update-install button', () => {
 
   it('opens the APK and shows install guidance on click', () => {
     const openSpy = renderButton();
-    fireEvent.click(screen.getByRole('button', { name: 'تحديث' }));
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث التطبيق' }));
     expect(openSpy).toHaveBeenCalledTimes(1);
     expect(openSpy).toHaveBeenCalledWith(APK_URL, '_blank', 'noopener,noreferrer');
     expect(
-      screen.getByText(/سيُنزَّل ملف APK — افتحه ثم اسمح بالتثبيت من هذا المصدر/)
+      screen.getByText(/سيُنزَّل ملف التثبيت \(APK\) — افتحه، واسمح عند الطلب بتثبيت/)
     ).toBeTruthy();
     // No fallback yet — the download may still be starting.
     expect(screen.queryByText('إعادة المحاولة')).toBeNull();
@@ -51,7 +51,7 @@ describe('159 - shared update-install button', () => {
 
   it('shows the fallback (showcase link + retry) after a few seconds', () => {
     const openSpy = renderButton();
-    fireEvent.click(screen.getByRole('button', { name: 'تحديث' }));
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث التطبيق' }));
     act(() => {
       vi.advanceTimersByTime(6000);
     });
@@ -63,7 +63,7 @@ describe('159 - shared update-install button', () => {
 
   it('shows the fallback immediately when window.open is blocked (returns null)', () => {
     renderButton(null);
-    fireEvent.click(screen.getByRole('button', { name: 'تحديث' }));
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث التطبيق' }));
     expect(screen.getByRole('button', { name: 'إعادة المحاولة' })).toBeTruthy();
     expect(screen.getByRole('link', { name: /المعرض/ })).toBeTruthy();
   });

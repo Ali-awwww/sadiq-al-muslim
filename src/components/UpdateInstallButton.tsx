@@ -25,11 +25,13 @@ interface UpdateInstallButtonProps {
 
 export function UpdateInstallButton({
   apkUrl,
-  children = 'تحديث',
+  children = 'تحديث التطبيق',
   className,
   wrapperClassName,
 }: UpdateInstallButtonProps) {
   const [started, setStarted] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const [showFallback, setShowFallback] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -41,13 +43,17 @@ export function UpdateInstallButton({
 
   const startInstall = () => {
     const opened = window.open(apkUrl, '_blank', 'noopener,noreferrer');
-    setStarted(true);
+    setDismissed(false);
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     if (opened === null) {
-      // مُنع الفتح: البديل فوراً، لا انتظار.
+      // مُنع الفتح (F-U1): رسالة واحدة صادقة، بلا «سيُنزَّل…».
+      setStarted(false);
+      setBlocked(true);
       setShowFallback(true);
       return;
     }
+    setBlocked(false);
+    setStarted(true);
     setShowFallback(false);
     timerRef.current = setTimeout(() => {
       setShowFallback(true);
@@ -66,15 +72,18 @@ export function UpdateInstallButton({
       >
         {children}
       </button>
-      {started && (
+      {!dismissed && started && (
         <span className="mt-2 block text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-          سيُنزَّل ملف APK — افتحه ثم اسمح بالتثبيت من هذا المصدر.
+          سيُنزَّل ملف التثبيت (APK) — افتحه، واسمح عند الطلب بتثبيت
+          التطبيقات من المتصفح الذي نزّله.
         </span>
       )}
-      {showFallback && (
+      {!dismissed && showFallback && (
         <span className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span className="text-neutral-600 dark:text-neutral-400">
-            لم يبدأ التنزيل؟ جرّب من المعرض:
+            {blocked
+              ? 'مُنع فتح رابط التنزيل. جرّب من المعرض أو أعد المحاولة:'
+              : 'إن لم يبدأ التنزيل، جرّب من المعرض:'}
           </span>
           <a
             href={SHOWCASE_URL}
@@ -82,7 +91,7 @@ export function UpdateInstallButton({
             rel="noopener noreferrer"
             className="font-bold text-black underline dark:text-white"
           >
-            فتح صفحة التطبيقات في المعرض
+            معرض تطبيقاتنا
           </a>
           <button
             type="button"
@@ -92,6 +101,16 @@ export function UpdateInstallButton({
             إعادة المحاولة
           </button>
         </span>
+      )}
+      {!dismissed && (started || showFallback) && (
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          aria-label="إخفاء إرشاد التحديث"
+          className="mt-1 min-h-[40px] rounded-xl px-2 text-xs font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+        >
+          إخفاء
+        </button>
       )}
     </span>
   );

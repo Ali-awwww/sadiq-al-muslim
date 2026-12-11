@@ -70,6 +70,9 @@ export interface AudioContextValue {
   isPlaying: boolean;
   isLoading: boolean;
   error: string | null;
+  /** إرشاد لا خطأ (مثل «اضغط تشغيل لبدء الصوت» عند منع التشغيل
+   *  التلقائي) — يُعرض بنمط عادي ويبقى زر التشغيل ظاهراً. */
+  playbackHint: string | null;
   currentTime: number;
   duration: number;
   activeAyahGlobalNumber: number | null;
@@ -159,6 +162,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [playbackHint, setPlaybackHint] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [surahTimings, setSurahTimings] = useState<AyahTimingSegment[]>([]);
@@ -552,6 +556,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
           : 1;
 
       setError(null);
+      setPlaybackHint(null);
       setIsLoading(true);
       setCurrentTime(0);
       setDuration(0);
@@ -611,7 +616,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         setIsLoading(false);
         setIsPlaying(false);
         if (err instanceof Error && err.name === 'NotAllowedError') {
-          setError('اضغط تشغيل لبدء الصوت');
+          setPlaybackHint('اضغط تشغيل لبدء الصوت');
         } else {
           setError('تعذر تشغيل الملف الصوتي. تحقق من الاتصال أو جرّب إعادة المحاولة.');
         }
@@ -725,11 +730,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
         if (audio.paused) {
           setError(null);
+          setPlaybackHint(null);
           try {
             await audio.play();
           } catch {
             safeUnmute();
-            setError('اضغط تشغيل لبدء الصوت');
+            setPlaybackHint('اضغط تشغيل لبدء الصوت');
           }
         }
         return;
@@ -799,6 +805,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     if (!audio || !activeTrack) return;
     if (audio.paused) {
       setError(null);
+      setPlaybackHint(null);
       audio.play().catch(() => {
         setError('تعذر استئناف التشغيل');
       });
@@ -850,6 +857,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     setIsPlaying(false);
     setIsLoading(false);
     setError(null);
+    setPlaybackHint(null);
     setCurrentTime(0);
     setDuration(0);
     setSurahTimings([]);
@@ -887,6 +895,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const onPlay = () => {
       setIsPlaying(true);
       setIsLoading(false);
+      setPlaybackHint(null);
     };
     const onPause = () => setIsPlaying(false);
     const onTimeUpdate = () => {
@@ -904,6 +913,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       setPendingTargetAyah(null);
       setIsLoading(false);
       setIsPlaying(false);
+      setPlaybackHint(null);
       setError('تعذر تحميل التلاوة الصوتية من الخادم');
     };
 
@@ -1141,6 +1151,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       isPlaying,
       isLoading,
       error,
+      playbackHint,
       currentTime,
       duration,
       activeAyahGlobalNumber,
@@ -1179,6 +1190,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       isPlaying,
       isLoading,
       error,
+      playbackHint,
       currentTime,
       duration,
       activeAyahGlobalNumber,

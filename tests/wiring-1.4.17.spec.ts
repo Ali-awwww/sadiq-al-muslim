@@ -69,7 +69,7 @@ describe('1.4.17 wiring guards', () => {
 
   it('(140) streak + juz map derive from the existing log/pages; no minutes tracking', () => {
     const view = read('src/components/KhatmaView.tsx');
-    expect(view).toContain('سلسلة القراءة وخريطة الأجزاء');
+    expect(view).toContain('خريطة الأجزاء');
     expect(view).toContain('computeReadingStreak');
     expect(view).toContain('computeJuzCompletion');
     expect(view).toContain('getJuzStartPages');

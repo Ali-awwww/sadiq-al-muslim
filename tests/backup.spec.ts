@@ -49,6 +49,51 @@ describe('187 - backup export/import', () => {
     expect(restored.sadiq_settings_v1).toEqual(JSON.parse(SETTINGS));
   });
 
+  it('round-trips playlists, favourites, speed, repeat queue, resume and sleep mode', () => {
+    const store = fakeStore({
+      sadiq_surah_playlists_v1: JSON.stringify([
+        { id: 'p1', name: 'صباحي', surahNumbers: [36, 67] },
+      ]),
+      sadiq_favourite_surahs_v1: JSON.stringify([18, 36]),
+      sadiq_playback_speed_v1: '1.25',
+      sadiq_repeat_queue_v1: '1',
+      sadiq_resume_by_surah_v1: JSON.stringify({
+        '2': { page: 30, ayahNumber: 100, updatedAt: 1700000000000 },
+      }),
+      sadiq_sleep_mode_v1: 'endOfSurah',
+    });
+    const restored = parseBackupJson(buildBackupJson(store));
+    expect(restored.sadiq_surah_playlists_v1).toEqual([
+      { id: 'p1', name: 'صباحي', surahNumbers: [36, 67] },
+    ]);
+    expect(restored.sadiq_favourite_surahs_v1).toEqual([18, 36]);
+    expect(restored.sadiq_playback_speed_v1).toBe(1.25);
+    expect(restored.sadiq_repeat_queue_v1).toBe(1);
+    expect(restored.sadiq_resume_by_surah_v1).toEqual({
+      '2': { page: 30, ayahNumber: 100, updatedAt: 1700000000000 },
+    });
+    expect(restored.sadiq_sleep_mode_v1).toBe('endOfSurah');
+  });
+
+  it('restores an old backup that lacks the newer keys', () => {
+    const oldBackup = JSON.stringify({
+      formatVersion: 1,
+      app: 'sadiq-al-muslim',
+      exportedAt: '2026-12-01T00:00:00.000Z',
+      data: {
+        sadiq_settings_v1: JSON.parse(SETTINGS),
+        sadiq_khatma_v1: JSON.parse(KHATMA),
+        sadiq_sleep_timer_v1: 30,
+      },
+    });
+    const restored = parseBackupJson(oldBackup);
+    expect(Object.keys(restored).sort()).toEqual([
+      'sadiq_khatma_v1',
+      'sadiq_settings_v1',
+      'sadiq_sleep_timer_v1',
+    ]);
+  });
+
   it('skips absent keys instead of failing', () => {
     const json = buildBackupJson(fakeStore({ sadiq_settings_v1: SETTINGS }));
     const restored = parseBackupJson(json);

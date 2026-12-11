@@ -68,6 +68,20 @@ export function ReciterSheet({
               <span>إعادة المحاولة</span>
             </button>
           </div>
+        ) : reciters.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 gap-3 text-center">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              لا يوجد قرّاء متاحون حالياً.
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-2 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>إعادة تحميل قائمة القرّاء</span>
+            </button>
+          </div>
         ) : (
           <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
             {reciters.map((reciter) => {
@@ -90,6 +104,15 @@ export function ReciterSheet({
                     {moshaf && (
                       <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
                         {moshaf.name} · {toArabicDigits(moshaf.surah_total)} سورة
+                      </div>
+                    )}
+                    {reciter.moshaf.length > 1 && (
+                      <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                        ومصاحف أخرى في صفحة القرّاء:{' '}
+                        {reciter.moshaf
+                          .slice(1)
+                          .map((m) => `${m.name} (${toArabicDigits(m.surah_total)} سورة)`)
+                          .join('، ')}
                       </div>
                     )}
                   </div>
