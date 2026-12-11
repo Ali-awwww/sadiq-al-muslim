@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.5.0
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.5.1
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.5.0 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.5.1 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.5.0
+        default: v1.5.1
   push:
     branches: [main]
     paths:
@@ -203,11 +203,11 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
-          name: sadiq-al-muslim-v1.5.0-apk
+          name: sadiq-al-muslim-v1.5.1-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.5.0
+      - name: Create GitHub release v1.5.1
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
