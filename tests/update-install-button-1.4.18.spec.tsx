@@ -55,7 +55,7 @@ describe('159 - shared update-install button', () => {
     act(() => {
       vi.advanceTimersByTime(6000);
     });
-    const link = screen.getByRole('link', { name: /المعرض/ });
+    const link = screen.getByRole('link', { name: /معرض تطبيقاتنا/ });
     expect(link.getAttribute('href')).toBe('https://apps-showcase.pages.dev');
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
     expect(openSpy).toHaveBeenCalledTimes(2);
@@ -65,6 +65,6 @@ describe('159 - shared update-install button', () => {
     renderButton(null);
     fireEvent.click(screen.getByRole('button', { name: 'تحديث التطبيق' }));
     expect(screen.getByRole('button', { name: 'إعادة المحاولة' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /المعرض/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /معرض تطبيقاتنا/ })).toBeTruthy();
   });
 });
