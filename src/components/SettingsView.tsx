@@ -768,7 +768,7 @@ export function SettingsView({
           </li>
           <li className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
             <span className="font-semibold text-black dark:text-white">
-              كتب التفسير (ابن كثير، الميسر، السعدي) — Quran.com
+              كتب التفسير (ابن كثير، الميسر، السعدي، القرطبي، البغوي، الوسيط) — Quran.com
             </span>
             <a
               href="https://api.quran.com/api/v4/tafsirs"

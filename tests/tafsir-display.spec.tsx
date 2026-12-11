@@ -35,6 +35,16 @@ const SAADI_1_2 =
   '<span class="arabic qpc-hafs brown">{ الْحَمْدُ لِلَّهِ }</span> <span class="arabic qpc-hafs">[هو]</span> الثناء على الله بصفات الكمال، وبأفعاله الدائرة بين الفضل والعدل. <span class="arabic qpc-hafs brown">{ رَبِّ الْعَالَمِينَ }</span> الرب هو المربي جميع العالمين.';
 const MUYASSAR_2_2 =
   'ذلك القرآن هو الكتاب العظيم الذي لا شَكَّ أنه من عند الله، فلا يصح أن يرتاب فيه أحد لوضوحه، ينتفع به المتقون بالعلم النافع والعمل الصالح.';
+// بنى الكتب الثلاثة المضافة (تحققت حياً 2026-12-11): القرطبي
+// نص عارٍ بلا وسوم، البغوي فقرات وspans، الوسيط نص عارٍ
+// باقتباسات { } داخل النص نفسه.
+const QURTUBI_2_2 =
+  'ذلك الكتاب قيل : المعنى هذا الكتاب . و ذلك قد تستعمل في الإشارة إلى حاضر ، وإن كان موضوعا للإشارة إلى غائب ; كما قال تعالى في الإخبار عن نفسه جل وعز : ذلك عالم الغيب والشهادة العزيز الرحيم .';
+const BAGHAWI_2_2 =
+  '<p>قوله تعالى: <span class="arabic qpc-hafs">{ذلك الكتاب}</span>: أي هذا الكتاب وهو القرآن،<span class="blue"> وقيل:</span> هذا فيه مضمر أي هذا ذلك الكتاب.</p>' +
+  '<p lang="ar" class="ar ">قال الفراء: <span class="arabic qpc-hafs">"كان الله قد وعد نبيه صلى الله عليه وسلم أن ينزل عليه كتابا لا يمحوه الماء</span> ولا يخلق عن كثرة الرد.</p>';
+const WASIT_1_1 =
+  '{ بسم ٱلله الرَّحْمٰنِ الرَّحِيـمِ }الاسم: اللفظ الذى يدل على ذات أو معنى. وقد اختلف النحويون فى اشتقاقه على وجهين، فقال البصريون: هو مشتق من السمو، وهو العلو والرفعة.';
 
 /**
  * نص HTML للمقارنة بعد الاستثناءين المعلنين فقط:
@@ -116,6 +126,36 @@ describe('tafsir display - formatting preserves the source text', () => {
     const out = formatTafsirHtml(MUYASSAR_2_2);
     expect(out.startsWith('<p>')).toBe(true);
     expect(comparableText(out)).toBe(comparableText(MUYASSAR_2_2));
+  });
+
+  it('Qurtubi bare text is wrapped, text identical', () => {
+    const out = formatTafsirHtml(QURTUBI_2_2);
+    expect(out.startsWith('<p>')).toBe(true);
+    expect(comparableText(out)).toBe(comparableText(QURTUBI_2_2));
+  });
+
+  it('Baghawi paragraphs and spans are structured, text identical', () => {
+    const out = formatTafsirHtml(BAGHAWI_2_2);
+    expect(comparableText(out)).toBe(comparableText(BAGHAWI_2_2));
+    // {ذلك الكتاب} اقتباس واثق من بنية المصدر → خط المصحف و﴿﴾.
+    expect(out).toContain('class="tafsir-quote"');
+    expect(out).toContain('﴿ذلك الكتاب﴾');
+    // تغليظ المصدر الأزرق وزن هادئ، والنص العربي غير المقتبس
+    // بين علامتي تنصيص لا يُخمَّن قرآناً.
+    expect(out).toContain('class="tafsir-emph"');
+    expect(out).toContain('class="tafsir-insert"');
+    expect(out).not.toContain('blue');
+    expect(out).not.toContain('qpc-hafs');
+  });
+
+  it('Wasit bare text keeps its braces, text identical, nothing guessed', () => {
+    const out = formatTafsirHtml(WASIT_1_1);
+    expect(out.startsWith('<p>')).toBe(true);
+    expect(comparableText(out)).toBe(comparableText(WASIT_1_1));
+    // الاقتباس داخل نص عارٍ بلا بنية مصدر تميّزه — يبقى كما هو
+    // ولا يُعاد تنسيقه تخميناً.
+    expect(out).toContain('{ بسم');
+    expect(out).not.toContain('tafsir-quote');
   });
 
   it('a long paragraph splits at sentence ends without losing a letter', () => {
