@@ -128,15 +128,38 @@ export async function fetchWithTimeout(
           },
         }).formData(),
     };
+    // إلغاء خارجي/مهلة أثناء قراءة الجسم يجب أن ينهي القراءة
+    // فوراً حتى إن تجاهل قارئ الجسم الإشارة أو سُجّل مستمعه بعد
+    // وقوع الإلغاء أصلاً — وإلا علّقت القراءة للأبد بدل
+    // AbortError (إصلاح فشل CI الجولة ٤). سبب الإلغاء يُحفظ
+    // كما هو، وmapError يلبس المهلة وحدها رسالتها العربية.
+    const raceWithAbort = async <T>(work: Promise<T>): Promise<T> => {
+      if (controller.signal.aborted) {
+        throw controller.signal.reason;
+      }
+      let onAbort: (() => void) | null = null;
+      const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(controller.signal.reason);
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+      });
+      try {
+        return await Promise.race([work, aborted]);
+      } finally {
+        if (onAbort) controller.signal.removeEventListener('abort', onAbort);
+      }
+    };
+
     for (const method of Object.keys(readers)) {
       const original = (res as unknown as Record<string, unknown>)[method];
       if (typeof original !== 'function') continue;
       try {
         (res as unknown as Record<string, unknown>)[method] = async () => {
           try {
-            const bytes = await readBodyBytes(res);
+            const bytes = await raceWithAbort(readBodyBytes(res));
             if (bytes !== null) return await readers[method](bytes);
-            return await (original as () => Promise<unknown>).call(res);
+            return await raceWithAbort(
+              (original as () => Promise<unknown>).call(res)
+            );
           } catch (err) {
             throw mapError(err);
           } finally {

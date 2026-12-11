@@ -132,14 +132,31 @@ export function isValidTimeHHMM(time: string): boolean {
  * فتُحيي وقتاً غيّره المستخدم. لا يُستدعى الطابور متداخلاً أبداً
  * (الداخليات لا تنادي العموميات).
  */
-let reminderQueue: Promise<unknown> = Promise.resolve();
+let reminderQueue: Promise<unknown> | null = null;
 
 function enqueueReminderOp<T>(op: () => Promise<T>): Promise<T> {
-  const run = reminderQueue.then(op, op);
-  reminderQueue = run.then(
+  // الطابور خامل: تبدأ العملية فوراً لا في مهمة دقيقة لاحقة —
+  // تأجيل بدء إلغاء معلّق كان يترك نافذة يبدو فيها الإيقاف
+  // لم يبدأ أصلاً (إصلاح فشل CI الجولة ٤). الترتيب محفوظ:
+  // أي عملية تالية تنتظر ذيل الحالية كما قبل.
+  let run: Promise<T>;
+  if (reminderQueue === null) {
+    try {
+      run = Promise.resolve(op());
+    } catch (err) {
+      run = Promise.reject(err);
+    }
+  } else {
+    run = reminderQueue.then(op, op);
+  }
+  const tail = run.then(
     () => undefined,
     () => undefined
   );
+  reminderQueue = tail;
+  void tail.then(() => {
+    if (reminderQueue === tail) reminderQueue = null;
+  });
   return run;
 }
 

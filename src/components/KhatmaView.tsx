@@ -408,7 +408,7 @@ export function KhatmaView({
         applyTime(prevTime);
         setReminderNotice(
           key,
-          `تعذّر تغيير وقت ${name} — ما زال مفعّلاً بوقته السابق.`
+          `تعذّر تغيير الوقت — ما زال ${name} مفعّلاً بوقته السابق.`
         );
         return;
       }

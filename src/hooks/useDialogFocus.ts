@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /**
  * إدارة تركيز النوافذ (الجولة ٣، بند 4-1؛ الجولة ٤، بنود 2-2
@@ -62,7 +62,10 @@ export function useDialogFocus<T extends HTMLElement = HTMLDivElement>(
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  useEffect(() => {
+  // أثر تخطيط لا أثر عادي: التركيز ينتقل قبل رسم النافذة، فلا
+  // نافذة مرسومة لحظةً بتركيز على زر مدمّر أو على فاتحها خلفها
+  // (حوار يفتح غير متزامن كاستيراد النسخة كان يسبق الأثر العادي).
+  useLayoutEffect(() => {
     if (!open) return;
     const container = containerRef.current;
     const previouslyFocused =

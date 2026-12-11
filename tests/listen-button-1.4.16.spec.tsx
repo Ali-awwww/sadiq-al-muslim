@@ -94,6 +94,8 @@ describe('ListenButton in TextReader (text mode)', () => {
             code: 200,
             data: {
               number: 2,
+              name: 'سورة البقرة',
+              englishName: 'Al-Baqara',
               numberOfAyahs: 3,
               revelationType: 'Medinan',
               ayahs: SURAH2_AYAH_TEXTS,

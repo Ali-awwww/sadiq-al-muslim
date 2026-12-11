@@ -117,9 +117,16 @@ describe('163 - repeat start is disabled until timing/weight data is ready', () 
 describe('157/158 - wiring sanity', () => {
   it('timings fetch goes through the 30s timeout wrapper', () => {
     const sync = read('src/lib/audioSync.ts');
-    expect(sync).toContain('fetchTimingsWithTimeout');
-    expect(sync).toContain('AbortController');
-    expect(sync).toContain('30000');
+    // الجولة ٤ (4-11): المهلة موحّدة في fetchTimeout.ts — الحارس
+    // يثبت الاستيراد والاستدعاء وقيمة ٣٠ ثانية الممرَّرة فعلاً،
+    // وأن الوحدة نفسها تلغي بـAbortController.
+    expect(sync).toContain("import { fetchWithTimeout } from './fetchTimeout';");
+    expect(sync).toContain('const TIMINGS_FETCH_TIMEOUT_MS = 30000;');
+    expect(sync).toContain('await fetchWithTimeout(');
+    expect(sync).toContain('TIMINGS_FETCH_TIMEOUT_MS\n    );');
+    const timeoutModule = read('src/lib/fetchTimeout.ts');
+    expect(timeoutModule).toContain('new AbortController()');
+    expect(timeoutModule).toContain('export const FETCH_TIMEOUT_MS = 30000;');
   });
 
   it('AudioContext wires MediaSession metadata, handlers and position', () => {
