@@ -95,17 +95,19 @@ describe('1.4.18 wiring guards', () => {
     expect(read('src/lib/mushafLayout.ts')).toContain('Math.max(scaleX, scaleY)');
   });
 
-  it('release notes: workflow template carries the same six bullets as RELEASE_NOTES.md', () => {
+  it('release notes: RELEASE_NOTES.md is the single source (B6)', () => {
     const notes = read('RELEASE_NOTES.md');
-    expect(notes.startsWith('## ما الجديد')).toBe(true);
+    expect(notes).toContain('__TAG__');
+    expect(notes).toContain('__SHA256__');
+    expect(notes).toContain('versionCode 24');
     const bullets = notes
       .split('\n')
-      .filter((l) => l.startsWith('- '))
-      .map((l) => l.slice(2));
-    expect(bullets).toHaveLength(6);
+      .filter((l) => l.startsWith('- '));
+    expect(bullets.length).toBeGreaterThanOrEqual(6);
     const wf = read('.github/workflows/android-release.yml');
-    for (const b of bullets) {
-      expect(wf).toContain(b);
-    }
+    expect(wf).toContain('--notes-file release-notes.md');
+    expect(wf).toContain('RELEASE_NOTES.md');
+    // No second copy of the notes lives in the workflow heredoc.
+    expect(wf).not.toContain('الجديد في هذا الإصدار');
   });
 });

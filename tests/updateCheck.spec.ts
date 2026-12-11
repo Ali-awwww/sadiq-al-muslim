@@ -34,8 +34,8 @@ function installWindowStub() {
 const LATEST_PAYLOAD = [
   {
     repo: 'sadiq-al-muslim',
-    tag: 'v1.4.19',
-    apkUrl: 'https://example.com/sadiq-al-muslim-v1.4.19.apk',
+    tag: 'v1.5.1',
+    apkUrl: 'https://example.com/sadiq-al-muslim-v1.5.1.apk',
     body: 'إصلاحات وتحسينات',
   },
 ];
@@ -137,7 +137,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     mockFetchSuccess();
     const first = await checkUpdateForLaunch();
     expect(first?.version).toBe('1.4.19');
-    expect(first?.apkUrl).toContain('v1.4.19');
+    expect(first?.apkUrl).toContain('v1.5.1');
     // Second launch the same day: already checked today.
     const second = await checkUpdateForLaunch();
     expect(second).toBeNull();
@@ -151,7 +151,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
         json: async () => [
           {
             repo: 'sadiq-al-muslim',
-            tag: 'v1.4.18',
+            tag: 'v1.5.0',
             apkUrl: 'https://example.com/app.apk',
             body: '',
           },

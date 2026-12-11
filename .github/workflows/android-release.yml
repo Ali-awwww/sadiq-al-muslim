@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.4.18
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.5.0
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.4.18 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.5.0 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.4.18
+        default: v1.5.0
   push:
     branches: [main]
     paths:
@@ -40,6 +40,7 @@ on:
       - 'package-lock.json'
       - 'vite.config.ts'
       - 'index.html'
+      - 'RELEASE_NOTES.md'
       - '.github/workflows/android-release.yml'
 
 permissions:
@@ -71,36 +72,11 @@ jobs:
           for v in $WF_VERSIONS; do
             if [ "$v" != "v$PKG_VERSION" ]; then echo "MISMATCH: workflow mentions $v but package.json is v$PKG_VERSION"; exit 1; fi
           done
-          WF_CODES=$(grep -oE 'versionCode [0-9]+' .github/workflows/android-release.yml | sed -E 's/[^0-9]//g' | sort -u)
+          WF_CODES=$(grep -hoE 'versionCode [0-9]+' .github/workflows/android-release.yml RELEASE_NOTES.md | sed -E 's/[^0-9]//g' | sort -u)
           for c in $WF_CODES; do
             if [ "$c" != "$GRADLE_CODE" ]; then echo "MISMATCH: workflow mentions versionCode $c but build.gradle is $GRADLE_CODE"; exit 1; fi
           done
           echo "Version consistency OK: $PKG_VERSION (code $GRADLE_CODE)"
-
-      - name: Restore misplaced files to their intended paths
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import shutil
-          pairs = {
-              'assets/icon.svg/icon.svg': 'assets/icon.svg',
-              'assets/splash.svg/splash.svg': 'assets/splash.svg',
-              'public/icon.svg/icon.svg': 'public/icon.svg',
-          }
-          for src, dst in pairs.items():
-              s = Path(src)
-              if s.is_file():
-                  d = Path(dst)
-                  tmp = Path(dst + '.tmp-restore')
-                  shutil.move(str(s), str(tmp))
-                  try:
-                      s.parent.rmdir()
-                  except OSError:
-                      pass
-                  shutil.move(str(tmp), str(d))
-                  print(f'restored {src} -> {dst}')
-          PY
-          ls -l capacitor.config.json src/lib/nativeReminders.ts assets/icon.svg assets/splash.svg public/icon.svg
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -227,35 +203,22 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
-          name: sadiq-al-muslim-v1.4.18-apk
+          name: sadiq-al-muslim-v1.5.0-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.4.18
+      - name: Create GitHub release v1.5.0
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CERT_SHA256: ${{ steps.verify.outputs.sha256 }}
+        # ملاحظات الإصدار مصدرها الوحيد RELEASE_NOTES.md؛ هنا
+        # يُستبدل مكانا __TAG__ و__SHA256__ فقط ثم يُمرَّر الملف
+        # إلى gh release create بـ --notes-file.
         run: |
-          cat > release-notes.md <<'EOF'
-          الإصدار ${{ inputs.tag }} من تطبيق «صديق المسلم» (versionCode 23).
-
-          الجديد في هذا الإصدار:
-          - زر «تحديث» يرشدك الآن بخطوتي التثبيت بعد الضغط، وإن لم يبدأ التنزيل يظهر لك رابط المعرض وزر لإعادة المحاولة.
-          - خطة الختمة على ختمة مكتملة لم تعد تصفّر وردك اليومي — يبقى هدفك كما كان.
-          - إيقاف النوم عند نهاية السورة يوقف التكرار أيضاً، فلا يستأنف الصوت بعد إيقافٍ طلبته للنوم.
-          - تحققنا من عينات بقية القراء: لا عينة جديدة مثبتة بعد، فيبقى البديل المُعلَن (صوت المنشاوي) للقراء الستة دون ادّعاء.
-          - يمكنك الآن حذف النسخة المحفوظة من سورة واحدة من داخل ألبوم القارئ، مع تأكيد قبل الحذف — وبقية السور المحفوظة تبقى كما هي.
-          - ترجمة إنجليزية (صحيح الدولية) خيار عرض جديد في شاشة التفسير، موسومة بوضوح «ترجمة».
-
-          - مصحف متكامل على الويب: قراءة بالرسم العثماني، تلاوة القراء، تفسير، وتتبع الختمة.
-          - فحص التحديث داخل التطبيق: بطاقة عند فتح التطبيق عند وجود تحديث جديد مع زرّي «تحديث» و«لا تذكرني اليوم»، وقسم «التحديثات» في الإعدادات يعرض الإصدار الحالي ويتيح التحقق اليدوي من وجود تحديث.
-          - تمييز أصفر شفاف للآية الحالية مباشرة على صفحة المصحف يواكب الصوت وانتقال الصفحات.
-          - قائمة خيارات شبكية مدمجة ومنظمة لشاشات الهواتف.
-          - تذكيرات محلية بإشعارات أندرويد.
-          - مخطط الرابط المخصص: sadiqalmuslim (يفتح التطبيق من زر «افتح التطبيق» في المعرض).
-          - بصمة SHA-256 للشهادة: ${{ steps.verify.outputs.sha256 }}
-          EOF
-          gh release create "${{ inputs.tag }}" \
-            --title "صديق المسلم ${{ inputs.tag }}" \
+          sed -e "s|__TAG__|${RELEASE_TAG}|g" -e "s|__SHA256__|${CERT_SHA256}|g" RELEASE_NOTES.md > release-notes.md
+          gh release create "${RELEASE_TAG}" \
+            --title "صديق المسلم ${RELEASE_TAG}" \
             --notes-file release-notes.md \
             android/app/build/outputs/apk/release/app-release.apk
