@@ -16,7 +16,7 @@ describe('1.4.18 wiring guards', () => {
   it('159: ONE shared update button serves both App.tsx and SettingsView.tsx', () => {
     const btn = read('src/components/UpdateInstallButton.tsx');
     expect(btn).toContain('UpdateInstallButton');
-    expect(btn).toContain('سيُنزَّل ملف التثبيت (APK)');
+    expect(btn).toContain('افتح ملف التثبيت (APK) بعد تنزيله');
     expect(btn).toContain('https://apps-showcase.pages.dev');
     expect(btn).toContain('إعادة المحاولة');
     const app = read('src/App.tsx');
