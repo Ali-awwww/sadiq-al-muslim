@@ -31,8 +31,7 @@ import type {
   KhatmaState,
   LastReadPosition,
   QuranMeta,
-  Reciter,
-} from './types/quran';
+  Reciter, ThemeMode } from './types/quran';
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
@@ -515,7 +514,7 @@ function AppShell() {
   const handleOnboardingDone = useCallback(
     (choices: {
       defaultReciterId: number;
-      theme: 'light' | 'dark' | 'system';
+      theme: ThemeMode;
       dailyGoalPages: number;
       reminderEnabled: boolean;
       reminderTime: string;
