@@ -12,6 +12,7 @@ import { AudioProvider } from './context/AudioContext';
 import { notifyStorageSaveFailed, useLocalStorage } from './hooks/useLocalStorage';
 import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString, userErrorMessage } from './lib/arabic';
+import { DEFAULT_QURAN_FONT_ID, resolveQuranFont } from './lib/quranFonts';
 import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
 import {
   cancelEveningNudge,
@@ -40,6 +41,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   tajweedEnabled: false,
   tafsirBookId: 14,
   tafsirFontSize: 19,
+  quranFontId: DEFAULT_QURAN_FONT_ID,
 };
 
 const DEFAULT_KHATMA: KhatmaState = {
@@ -78,7 +80,8 @@ function isValidSettings(v: unknown): boolean {
     isOptionalFiniteNumber(v.autoScrollSpeed) &&
     isOptionalBoolean(v.spreadEnabled) &&
     isOptionalFiniteNumber(v.tafsirBookId) &&
-    isOptionalFiniteNumber(v.tafsirFontSize)
+    isOptionalFiniteNumber(v.tafsirFontSize) &&
+    isOptionalString(v.quranFontId)
   );
 }
 
@@ -234,6 +237,18 @@ function AppShell() {
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', isDark ? '#000000' : '#ffffff');
   }, [isDark]);
+
+  // خط الآيات المختار يسري فوراً على كل مواضع الآيات عبر
+  // متغير CSS يقرأه .font-quran واقتباسات التفسير — معرّف
+  // مجهول (نسخة أحدث) يحلّه resolveQuranFont للافتراضي.
+  useEffect(() => {
+    const font = resolveQuranFont(settings.quranFontId);
+    document.documentElement.style.setProperty(
+      '--quran-font-family',
+      font.family
+    );
+    document.documentElement.dataset.quranFont = font.id;
+  }, [settings.quranFontId]);
 
   // عنوان المستند يتبع التبويب الحالي (4-10).
   useEffect(() => {
@@ -617,6 +632,7 @@ function AppShell() {
           pageZoom={pageZoom}
           onChangePageZoom={setPageZoom}
           fontSize={settings.fontSize}
+          quranFontId={settings.quranFontId}
           isDark={isDark}
           onToggleDark={handleToggleDarkQuick}
           tafsirBookId={settings.tafsirBookId}

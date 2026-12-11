@@ -10,6 +10,7 @@ import {
   TAFSIR_BOOKS,
 } from '../lib/api';
 import { toArabicDigits, userErrorMessage } from '../lib/arabic';
+import { QURAN_FONTS, resolveQuranFont } from '../lib/quranFonts';
 import {
   buildBackupJson,
   parseBackupJson,
@@ -288,6 +289,73 @@ export function SettingsView({
           >
             بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ﴿١﴾
           </p>
+        </div>
+      </section>
+
+      {/* خط المصحف: خيارات مضمّنة محلياً، كل خط بعينة حية
+          بخطه نفسه ليختار المستخدم بعينه (أمر علي 2026-12-11).
+          الاختيار يُفعَّل فوراً في كل مواضع الآيات ويُحفظ. */}
+      <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-bold text-black dark:text-white">
+            خط المصحف
+          </h2>
+          <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+            الخط المختار هو المعروض في الوضع النصي وورقة الآية
+            وآية اليوم واقتباسات التفسير، ويُحفظ اختيارك على
+            الجهاز.
+          </p>
+        </div>
+
+        <div className="space-y-2" role="group" aria-label="اختيار خط المصحف">
+          {QURAN_FONTS.map((font) => {
+            const selected =
+              resolveQuranFont(settings.quranFontId).id === font.id;
+            return (
+              <button
+                key={font.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    quranFontId: font.id,
+                  }))
+                }
+                className="flex w-full min-h-[48px] items-center justify-between gap-3 rounded-xl border border-neutral-200 px-4 py-3 text-start dark:border-neutral-800"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-black dark:text-white">
+                    {font.name}
+                  </span>
+                  <span className="block text-xs text-neutral-500 dark:text-neutral-400">
+                    {font.description}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="mt-2 block text-black dark:text-white"
+                    style={{
+                      fontFamily: font.family,
+                      fontSize: Math.round(26 * font.sizeScale),
+                      lineHeight: font.lineHeight,
+                    }}
+                  >
+                    ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًۭى
+                    لِّلْمُتَّقِينَ
+                  </span>
+                </span>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                    selected
+                      ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-neutral-300 dark:border-neutral-700'
+                  }`}
+                >
+                  {selected && <Check className="h-3.5 w-3.5" />}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

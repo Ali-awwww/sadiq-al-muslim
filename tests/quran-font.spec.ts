@@ -27,7 +27,7 @@ describe('quran font is bundled locally (KFGQPC)', () => {
     expect(eula).toContain('Free of Cost');
   });
 
-  it('@font-face loads it locally with swap, .font-quran uses it first', () => {
+  it('@font-face loads it locally with swap, .font-quran defaults to it', () => {
     const css = read('src/index.css');
     expect(css).toContain("@font-face");
     expect(css).toContain("font-family: 'KFGQPC HAFS Uthmanic Script'");
@@ -35,8 +35,10 @@ describe('quran font is bundled locally (KFGQPC)', () => {
       "src: url('/fonts/KFGQPC-HAFS-Uthmanic-Script.ttf') format('truetype')"
     );
     expect(css).toContain('font-display: swap');
+    // .font-quran يقرأ متغير الخط المختار في الإعدادات
+    // (خيارات الخطوط 2026-12-11) واحتياطيه خط المجمع أولاً.
     expect(css).toMatch(
-      /\.font-quran\s*\{\s*font-family:\s*'KFGQPC HAFS Uthmanic Script'/
+      /\.font-quran\s*\{\s*font-family:\s*var\(\s*--quran-font-family,\s*'KFGQPC HAFS Uthmanic Script'/
     );
   });
 
@@ -48,11 +50,12 @@ describe('quran font is bundled locally (KFGQPC)', () => {
     expect(html).toContain('family=Tajawal');
   });
 
-  it('share image draws ayah text with the bundled font, loaded first', () => {
+  it('share image draws ayah text with the chosen bundled font, loaded first', () => {
     const share = read('src/lib/shareImage.ts');
+    // صورة المشاركة ترسم بخط الآيات المختار نفسه (متغير
+    // الجذر) واحتياطيه خط المجمع، وتحمّله قبل القياس.
+    expect(share).toContain("'--quran-font-family'");
     expect(share).toContain('"KFGQPC HAFS Uthmanic Script"');
-    expect(share).toContain(
-      'document.fonts.load(\'56px "KFGQPC HAFS Uthmanic Script"\')'
-    );
+    expect(share).toContain('quranFontFamily.split');
   });
 });

@@ -149,4 +149,8 @@ export interface AppSettings {
   /** حجم خط جسم التفسير px (16..26) — غيابه يعني الافتراضي 19،
    *  فيبقى إعداد/نسخة قديمة صالحة كما هي. */
   tafsirFontSize?: number;
+  /** خط آيات المصحف المختار (معرّف من QURAN_FONTS: kfgqpc
+   *  خط المجمع، amiri-quran، scheherazade، lateef) — غيابه
+   *  يعني الافتراضي kfgqpc، فيبقى إعداد/نسخة قديمة صالحة. */
+  quranFontId?: string;
 }

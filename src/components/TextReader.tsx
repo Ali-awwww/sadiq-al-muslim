@@ -13,6 +13,7 @@ import {
   useTafsirFontSize,
 } from './TafsirBody';
 import { shareAyahAsImage } from '../lib/shareImage';
+import { resolveQuranFont } from '../lib/quranFonts';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   ayahsLabel,
@@ -41,6 +42,9 @@ interface TextReaderProps {
   /** Base font size in px from Settings (`settings.fontSize`, 18..38) —
    *  the text-mode font is base × zoom%. Defaults to the old 30px base. */
   baseFontSizePx?: number;
+  /** خط الآيات المختار من الإعدادات — معامل حجمه وارتفاع
+   * سطره يضبطان النص المتدفق وآية الورقة. */
+  quranFontId?: string;
   /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
    * ورقة التفسير تعرض الكتاب نفسه المختار في كل موضع. */
   tafsirBookId?: number;
@@ -112,6 +116,7 @@ export function TextReader({
   hasActiveAudio,
   textSizePercent,
   baseFontSizePx = 30,
+  quranFontId,
   tafsirBookId,
   tafsirFontSize,
   onChangeTafsirFontSize,
@@ -525,7 +530,14 @@ export function TextReader({
     onVisiblePageChangeRef.current(page);
   };
 
-  const fontSizePx = computeTextFontSizePx(baseFontSizePx, textSizePercent);
+  // خط الآيات المختار: معامل الحجم يوازن حضور الخطوط عند
+  // البكسل نفسه (Lateef أصغر بكثير)، وارتفاع السطر بحسب
+  // الخط حتى لا يُقصّ التشكيل.
+  const quranFont = resolveQuranFont(quranFontId);
+  const fontSizePx = Math.round(
+    computeTextFontSizePx(baseFontSizePx, textSizePercent) *
+      quranFont.sizeScale
+  );
   // فارغة عند غياب نوع النزول أو جهله — لا فاصل «·» معلّقاً عندها.
   const revelationLabel = surahData
     ? getRevelationLabel(surahData.revelationType)
@@ -643,7 +655,7 @@ export function TextReader({
                 والكلمات فيبتعد النص عن شكل صفحة المصحف؛ المحاذاة طبيعية لليمين. */}
             <p
               className="font-quran"
-              style={{ fontSize: fontSizePx, lineHeight: 2.2 }}
+              style={{ fontSize: fontSizePx, lineHeight: quranFont.lineHeight }}
             >
               {surahData.ayahs.map((ayah: Ayah) => {
                 const displayText = getDisplayText(ayah);
@@ -857,7 +869,13 @@ export function TextReader({
             </div>
           </div>
           <div className="flex-1 overflow-y-auto px-4 pb-6">
-            <p className="font-quran mb-4 text-[24px] leading-[2.2] text-neutral-900 dark:text-neutral-100">
+            <p
+              className="font-quran mb-4 text-neutral-900 dark:text-neutral-100"
+              style={{
+                fontSize: Math.round(24 * quranFont.sizeScale),
+                lineHeight: quranFont.lineHeight,
+              }}
+            >
               {getDisplayText(selectedAyah)}
               {'\u00A0'}
               <span aria-hidden="true" className={AYAH_MARKER_CLASS}>

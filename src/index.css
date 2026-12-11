@@ -73,8 +73,51 @@
   font-display: swap;
 }
 
+/*
+ * خطوط آيات بديلة قابلة للاختيار من الإعدادات (أمر علي
+ * 2026-12-11): كلها مضمّنة محلياً بترخيص SIL OFL 1.1
+ * (نصوص التراخيص بجانب الملفات في public/fonts/)، مقلَّصة
+ * المحارف على العربية وعلاماتها بصيغة woff2، بلا CDN.
+ * تعريفاتها ومعاملات أحجامها في src/lib/quranFonts.ts.
+ */
+@font-face {
+  font-family: 'Amiri Quran';
+  src: url('/fonts/AmiriQuran-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Scheherazade New';
+  src: url('/fonts/ScheherazadeNew-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Lateef';
+  src: url('/fonts/Lateef-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * عائلة خط الآيات تأتي من متغير --quran-font-family الذي
+ * ينشره App بحسب اختيار المستخدم في الإعدادات؛ القيمة
+ * الاحتياطية هنا خط المجمع الافتراضي قبل أول نشر.
+ */
 .font-quran {
-  font-family: 'KFGQPC HAFS Uthmanic Script', 'Amiri Quran', 'Amiri', Georgia, serif;
+  font-family: var(
+    --quran-font-family,
+    'KFGQPC HAFS Uthmanic Script',
+    'Amiri Quran',
+    'Amiri',
+    Georgia,
+    serif
+  );
 }
 
 .font-ui {
@@ -126,7 +169,13 @@
 }
 
 .tafsir-body .tafsir-quote {
-  font-family: 'KFGQPC HAFS Uthmanic Script', 'Amiri Quran', 'Amiri', serif;
+  font-family: var(
+    --quran-font-family,
+    'KFGQPC HAFS Uthmanic Script',
+    'Amiri Quran',
+    'Amiri',
+    serif
+  );
   font-size: 1.14em;
   line-height: 2;
   color: #92400e;
