@@ -5,7 +5,13 @@ import {
   fetchTafsirByAyah,
   resolveTafsirBook,
 } from '../lib/api';
-import { sanitizeTafsirHtml } from '../lib/sanitize';
+import { tafsirPlainText } from '../lib/tafsirDisplay';
+import {
+  TafsirBody,
+  TafsirCopyButton,
+  TafsirFontSizeControls,
+  useTafsirFontSize,
+} from './TafsirBody';
 import { shareAyahAsImage } from '../lib/shareImage';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
@@ -41,6 +47,9 @@ interface TextReaderProps {
   /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
    * ورقة التفسير تعرض الكتاب نفسه المختار في كل موضع. */
   tafsirBookId?: number;
+  /** حجم خط التفسير من الإعدادات — تحكم +/− داخل الورقة يحفظه. */
+  tafsirFontSize?: number;
+  onChangeTafsirFontSize?: (size: number) => void;
   isDark?: boolean;
   /** تمرير تلقائي صامت بلا صوت (177) — من الإعدادات. */
   autoScrollEnabled?: boolean;
@@ -108,6 +117,8 @@ export function TextReader({
   baseFontSizePx = 30,
   tajweedEnabled = false,
   tafsirBookId,
+  tafsirFontSize,
+  onChangeTafsirFontSize,
   isDark = false,
   autoScrollEnabled = false,
   autoScrollSpeed = 2,
@@ -141,6 +152,20 @@ export function TextReader({
   }, []);
   // التمرير التلقائي الصامت (177): يتوقف بلمس المستخدم حتى يستأنفه.
   const [autoScrollPaused, setAutoScrollPaused] = useState(false);
+  // حجم خط التفسير (يُحفظ في الإعدادات عبر الأب إن مرّره).
+  const [tafsirFontPx, setTafsirFontPx] = useTafsirFontSize(
+    tafsirFontSize,
+    onChangeTafsirFontSize
+  );
+  // نقاط توقف الورقة: نصف شاشة ابتداءً، وكاملة بالسحب لأعلى
+  // أو نقر المقبض؛ السحب لأسفل من النصف يغلقها. إدارة التركيز
+  // وEscape في useDialogFocus لا تتأثر — المقبض زر داخل الحوار.
+  const [sheetSnap, setSheetSnap] = useState<'half' | 'full'>('half');
+  const sheetDragRef = useRef<{ startY: number; moved: boolean } | null>(
+    null
+  );
+  // نقر المتصفح بعد السحب يُكتم حتى لا يُبدَّل التوقف مرتين.
+  const suppressSheetClickRef = useRef(false);
 
   const selectedAyah =
     surahData?.ayahs.find((a) => a.number === selectedGlobal) ?? null;
@@ -220,7 +245,7 @@ export function TextReader({
             );
             return;
           }
-          setTafsirHtml(sanitizeTafsirHtml(res.data.text));
+          setTafsirHtml(res.data.text);
         })
         .catch((err: unknown) => {
           if (!cancelled) {
@@ -258,6 +283,10 @@ export function TextReader({
 
   // Load the tafsir whenever the selected ayah changes; close the sheet
   // (clear the tafsir) when nothing is selected.
+  useEffect(() => {
+    if (selectedAyah) setSheetSnap('half');
+  }, [selectedAyah?.number]);
+
   useEffect(() => {
     if (!selectedAyah) {
       tafsirCancelRef.current?.();
@@ -730,44 +759,107 @@ export function TextReader({
             bottom: hasActiveAudio
               ? 'var(--sadiq-player-height, 136px)'
               : 0,
+            height: sheetSnap === 'full' ? '92%' : undefined,
+            maxHeight: sheetSnap === 'full' ? '92%' : '62%',
           }}
-          className="absolute inset-x-0 z-30 flex max-h-[62%] flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl dark:border-neutral-700 dark:bg-[#16130e]"
+          className="absolute inset-x-0 z-30 flex flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl transition-[height,max-height] duration-300 dark:border-neutral-700 dark:bg-[#16130e]"
         >
-          <div className="flex shrink-0 justify-center pt-2">
+          {/* مقبض السحب: نقاط توقف نصف/كاملة — سحب أو نقر،
+              والسحب لأسفل من النصف يغلق. زر حقيقي بلوحة
+              المفاتيح وقارئ الشاشة أيضاً. */}
+          <button
+            type="button"
+            aria-label={
+              sheetSnap === 'full'
+                ? 'تصغير ورقة التفسير إلى نصف الشاشة'
+                : 'توسيع ورقة التفسير إلى الشاشة كاملة'
+            }
+            aria-expanded={sheetSnap === 'full'}
+            className="flex min-h-[44px] shrink-0 touch-none items-center justify-center"
+            onPointerDown={(e) => {
+              sheetDragRef.current = { startY: e.clientY, moved: false };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const drag = sheetDragRef.current;
+              if (drag && Math.abs(e.clientY - drag.startY) > 8) {
+                drag.moved = true;
+              }
+            }}
+            onPointerUp={(e) => {
+              const drag = sheetDragRef.current;
+              sheetDragRef.current = null;
+              if (!drag) return;
+              if (drag.moved) suppressSheetClickRef.current = true;
+              const dy = e.clientY - drag.startY;
+              if (dy < -60) setSheetSnap('full');
+              else if (dy > 60) {
+                if (sheetSnap === 'full') setSheetSnap('half');
+                else setSelectedGlobal(null);
+              }
+            }}
+            onClick={() => {
+              // نقر بلا سحب يبدّل نقطة التوقف؛ نقر ما بعد السحب
+              // عولج في onPointerUp فلا يُبدَّل مرتين.
+              if (suppressSheetClickRef.current) {
+                suppressSheetClickRef.current = false;
+                return;
+              }
+              setSheetSnap((prev) => (prev === 'full' ? 'half' : 'full'));
+            }}
+          >
             <span className="h-1.5 w-12 rounded-full bg-neutral-300 dark:bg-neutral-700" />
-          </div>
-          <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-1">
-            <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-              {tafsirBook.name} · الآية{' '}
-              {toArabicDigits(selectedAyah.numberInSurah)}
-              <span className="block text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                كتاب التفسير المختار من الإعدادات — بدّله من
-                الإعدادات أو من تبويب التفسير.
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={sharingAyah}
-                onClick={() => void handleShareSelectedAyah()}
-                aria-label="مشاركة الآية كصورة"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-neutral-300 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-200/70 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50"
-              >
-                {sharingAyah ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ImageIcon className="h-4 w-4" />
-                )}
-                <span>مشاركة كصورة</span>
-              </button>
+          </button>
+          {/* رأس ثابت: اسم الكتاب والآية لا يختفيان مع التمرير،
+              وشريط أدوات تحته لحجم الخط والنسخ والمشاركة. */}
+          <div className="shrink-0 border-b border-neutral-300/50 px-4 pb-2 dark:border-neutral-700/60">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                {tafsirBook.name} · الآية{' '}
+                {toArabicDigits(selectedAyah.numberInSurah)}
+                <span className="block text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                  كتاب التفسير المختار من الإعدادات — بدّله من
+                  الإعدادات أو من تبويب التفسير.
+                </span>
+              </div>
               <button
                 type="button"
                 aria-label="إغلاق التفسير"
                 onClick={() => setSelectedGlobal(null)}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-800"
               >
                 <X className="h-5 w-5" />
               </button>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+              <TafsirFontSizeControls
+                value={tafsirFontPx}
+                onChange={setTafsirFontPx}
+              />
+              <div className="flex items-center gap-1.5">
+                <TafsirCopyButton
+                  getText={() =>
+                    tafsirHtml
+                      ? `${tafsirBook.name} — ${cleanSurahName(surahName)}، الآية ${toArabicDigits(selectedAyah.numberInSurah)}\n\n${tafsirPlainText(tafsirHtml)}`
+                      : ''
+                  }
+                  onFeedback={(msg) => showShareFeedback(msg)}
+                />
+                <button
+                  type="button"
+                  disabled={sharingAyah}
+                  onClick={() => void handleShareSelectedAyah()}
+                  aria-label="مشاركة الآية كصورة"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-neutral-300 px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-200/70 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50"
+                >
+                  {sharingAyah ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ImageIcon className="h-4 w-4" />
+                  )}
+                  <span>مشاركة كصورة</span>
+                </button>
+              </div>
             </div>
           </div>
           <div className="flex-1 overflow-y-auto px-4 pb-6">
@@ -813,9 +905,11 @@ export function TextReader({
                 </button>
               </div>
             ) : tafsirHtml ? (
-              <div
-                className="text-sm leading-[2] text-neutral-800 dark:text-neutral-200 [&_p]:mb-3 [&_.blue]:font-bold [&_.blue]:text-black dark:[&_.blue]:text-white [&_.arabic]:font-quran [&_.arabic]:text-lg"
-                dangerouslySetInnerHTML={{ __html: tafsirHtml }}
+              <TafsirBody
+                content={tafsirHtml}
+                isHtml
+                ayahText={getDisplayText(selectedAyah)}
+                fontSizePx={tafsirFontPx}
               />
             ) : (
               <p className="py-4 text-center text-sm text-neutral-500 dark:text-neutral-400">

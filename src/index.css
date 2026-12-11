@@ -81,6 +81,122 @@
   font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
 }
 
+/*
+ * خط قراءة التفسير (تحسين العرض 2026-12-11): Amiri نسخي
+ * مضمّن محلياً من public/fonts/ بترخيص SIL OFL 1.1 (النص في
+ * public/fonts/Amiri-OFL.txt) — كان جسم التفسير بخط الواجهة
+ * Cairo فبدا جداراً متلاصقاً على هاتف علي. مقلَّص المحارف
+ * على العربية وعلاماتها (128KB لكل وزن) بلا CDN.
+ */
+@font-face {
+  font-family: 'Amiri';
+  src: url('/fonts/Amiri-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Amiri';
+  src: url('/fonts/Amiri-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * جسم التفسير: فقرات بفواصل حقيقية وارتفاع سطر واسع يناسب
+ * التشكيل، اقتباس قرآني بخط المصحف ولون مميز هادئ، وتغليظ
+ * المصدر العشوائي (blue/green/b/strong) وزناً موحداً بلا لون
+ * صارخ. الحجم يأتي من إعداد المستخدم inline.
+ */
+.tafsir-body {
+  font-family: 'Amiri', 'Traditional Arabic', serif;
+  line-height: 1.95;
+  text-align: justify;
+  overflow-wrap: break-word;
+}
+
+.tafsir-body p {
+  margin: 0 0 0.95em;
+}
+
+.tafsir-body p:last-child {
+  margin-bottom: 0;
+}
+
+.tafsir-body .tafsir-quote {
+  font-family: 'KFGQPC HAFS Uthmanic Script', 'Amiri Quran', 'Amiri', serif;
+  font-size: 1.14em;
+  line-height: 2;
+  color: #92400e;
+}
+
+html.dark .tafsir-body .tafsir-quote {
+  color: #fcd34d;
+}
+
+.tafsir-body .tafsir-emph,
+.tafsir-body .tafsir-strong {
+  font-weight: 700;
+}
+
+.tafsir-body .tafsir-hadith {
+  color: #9a3412;
+}
+
+html.dark .tafsir-body .tafsir-hadith {
+  color: #fdba74;
+}
+
+.tafsir-body .tafsir-insert {
+  opacity: 0.8;
+}
+
+.tafsir-body .tafsir-ref {
+  font-size: 0.85em;
+  opacity: 0.72;
+}
+
+.tafsir-body h1,
+.tafsir-body h2,
+.tafsir-body h3,
+.tafsir-body h4,
+.tafsir-body h5,
+.tafsir-body h6 {
+  font-weight: 700;
+  line-height: 1.7;
+  margin: 1.1em 0 0.5em;
+}
+
+.tafsir-body ul,
+.tafsir-body ol {
+  margin: 0 0 0.95em;
+  padding-inline-start: 1.4em;
+}
+
+.tafsir-body blockquote {
+  margin: 0 0 0.95em;
+  padding-inline-start: 0.9em;
+  border-inline-start: 3px solid rgba(146, 64, 14, 0.45);
+}
+
+/* الترجمة الإنجليزية: خط لاتيني للقراءة واتجاهها الخاص. */
+.tafsir-body-en {
+  font-family: Georgia, 'Times New Roman', serif;
+  line-height: 1.85;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+
+.tafsir-body-en p {
+  margin: 0 0 0.9em;
+}
+
+.tafsir-body-en p:last-child {
+  margin-bottom: 0;
+}
+
 /* Authentic Uthmani Mushaf page paper */
 .mushaf-page-surface {
   background-color: #fcfbf7;

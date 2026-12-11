@@ -22,7 +22,13 @@ import {
   toArabicDigits,
   userErrorMessage,
 } from '../lib/arabic';
-import { sanitizeTafsirHtml } from '../lib/sanitize';
+import { tafsirPlainText } from '../lib/tafsirDisplay';
+import {
+  TafsirBody,
+  TafsirCopyButton,
+  TafsirFontSizeControls,
+  useTafsirFontSize,
+} from './TafsirBody';
 import { shareAyahAsImage } from '../lib/shareImage';
 import type { QuranMeta, SurahData } from '../types/quran';
 import { TajweedLegend, TajweedText } from './TajweedText';
@@ -39,6 +45,9 @@ interface UnderstandingViewProps {
    * المعروض ابتداءً، وتبديله من هنا يُحفظ عبر onSelectTafsirBook. */
   tafsirBookId?: number;
   onSelectTafsirBook?: (bookId: number) => void;
+  /** حجم خط التفسير من الإعدادات — تحكم +/− يحفظه. */
+  tafsirFontSize?: number;
+  onChangeTafsirFontSize?: (size: number) => void;
 }
 
 type SubMode = 'tafsir' | 'tajweed';
@@ -50,7 +59,13 @@ export function UnderstandingView({
   tajweedEnabled,
   tafsirBookId,
   onSelectTafsirBook,
+  tafsirFontSize,
+  onChangeTafsirFontSize,
 }: UnderstandingViewProps) {
+  const [tafsirFontPx, setTafsirFontPx] = useTafsirFontSize(
+    tafsirFontSize,
+    onChangeTafsirFontSize
+  );
   const { playAyahSample } = useAudio();
 
   const [subMode, setSubMode] = useState<SubMode>('tafsir');
@@ -288,11 +303,6 @@ export function UnderstandingView({
     }
   }, [currentUthmaniAyah, selectedSurah, uthmaniForSelected, safeAyahNum, isDark]);
 
-  const sanitizedHtml = useMemo(() => {
-    if (!displayedTafsir?.isHtml || !displayedTafsir.text) return '';
-    return sanitizeTafsirHtml(displayedTafsir.text);
-  }, [displayedTafsir]);
-
   const isLongText = (displayedTafsir?.text?.length ?? 0) > 1000;
   const isTranslationEdition = tafsirEdition === 'en.sahih';
   // اسم الكتاب المختار ظاهر دائماً في رأس البطاقة حتى يعرف
@@ -486,7 +496,10 @@ export function UnderstandingView({
           )}
 
           <article className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-black p-5 sm:p-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 dark:border-neutral-800 pb-3">
+            {/* رأس ثابت أثناء تمرير التفسير الطويل: اسم الكتاب
+                والمبدّل وأدوات الخط والنسخ لا تختفي. */}
+            <div className="sticky top-0 z-10 -mx-5 mb-4 border-b border-neutral-200 bg-white px-5 pb-3 pt-1 dark:border-neutral-800 dark:bg-black sm:-mx-6 sm:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-black dark:text-white">
                 {currentEditionLabel}
               </h2>
@@ -519,7 +532,39 @@ export function UnderstandingView({
                   ))}
                 </optgroup>
               </select>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <TafsirFontSizeControls
+                value={tafsirFontPx}
+                onChange={setTafsirFontPx}
+              />
+              <TafsirCopyButton
+                label={
+                  isTranslationEdition ? 'نسخ الترجمة' : 'نسخ التفسير'
+                }
+                getText={() =>
+                  displayedTafsir?.text
+                    ? `${currentEditionLabel} — ${uthmaniForSelected?.name ?? ''}، الآية ${toArabicDigits(safeAyahNum)}\n\n${
+                        displayedTafsir.isHtml
+                          ? tafsirPlainText(displayedTafsir.text)
+                          : displayedTafsir.text
+                      }`
+                    : ''
+                }
+                onFeedback={(msg) => showShareFeedback(msg)}
+              />
+              </div>
             </div>
+            {/* رسالة النسخ/المشاركة تظهر في بطاقة الآية أعلاه؛
+                هنا فقط إن غابت البطاقة حتى لا تتكرر الرسالة. */}
+            {shareFeedback && !currentUthmaniAyah && (
+              <p
+                role="status"
+                className="mb-3 text-xs font-semibold text-black dark:text-white"
+              >
+                {shareFeedback}
+              </p>
+            )}
 
             {tafsirLoading ? (
               <div className="flex flex-col items-center justify-center py-12 gap-3 text-xs text-neutral-500">
@@ -551,16 +596,20 @@ export function UnderstandingView({
             ) : (
               <div>
                 <div className={`relative ${!isExpanded && isLongText ? 'max-h-96 overflow-hidden' : ''}`}>
-                  {displayedTafsir.isHtml ? (
-                    <div
-                      className="text-sm sm:text-base leading-[2] text-neutral-800 dark:text-neutral-200 font-normal [&_p]:mb-3 [&_.blue]:font-bold [&_.blue]:text-black dark:[&_.blue]:text-white [&_.arabic]:font-quran [&_.arabic]:text-lg"
-                      dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
-                    />
-                  ) : (
-                    <p className="text-sm sm:text-base leading-[1.95] text-neutral-800 dark:text-neutral-200 whitespace-pre-line">
-                      {displayedTafsir.text}
-                    </p>
-                  )}
+                  <TafsirBody
+                    content={displayedTafsir.text}
+                    isHtml={displayedTafsir.isHtml}
+                    ayahText={
+                      currentUthmaniAyah
+                        ? stripLeadingBasmala(
+                            currentUthmaniAyah.text,
+                            selectedSurah,
+                            currentUthmaniAyah.numberInSurah
+                          )
+                        : undefined
+                    }
+                    fontSizePx={tafsirFontPx}
+                  />
                   {!isExpanded && isLongText && (
                     <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-white dark:from-black to-transparent pointer-events-none" />
                   )}

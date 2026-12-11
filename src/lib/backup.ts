@@ -221,6 +221,14 @@ function validateSettingsValue(value: unknown): void {
       throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي كتاب تفسير غير صالح');
     }
   }
+  // حجم خط التفسير: ضمن نطاق التحكم (16..26) إن وُجد — قيمة
+  // خارج النطاق تُرفض بدل استعادتها خطاً مكسوراً.
+  if (rec.tafsirFontSize !== undefined) {
+    const f = rec.tafsirFontSize;
+    if (typeof f !== 'number' || !Number.isFinite(f) || f < 16 || f > 26) {
+      throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي حجم خط تفسير غير صالح');
+    }
+  }
 }
 
 /**

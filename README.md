@@ -50,6 +50,7 @@
 - **توقيتات الآيات** (لمزامنة الصفحة/الآية أثناء التلاوة): MP3Quran (`https://www.mp3quran.net/api/v3/ayat_timing`).
 - **عينات صوت الآية الواحدة**: Islamic Network CDN (`https://cdn.islamic.network/quran/audio/128/{edition}/{ayah}.mp3`) — للمنشاوي ومحمد أيوب والحصري والعفاسي، وبديل المنشاوي المعلن لغيرهم.
 - **كتب التفسير**: واجهة Quran.com v4 (`https://api.quran.com/api/v4/tafsirs/{14|16|91}/by_ayah/{surah}:{ayah}` — ابن كثير 14، الميسر 16، السعدي 91).
+- **الخطوط المضمّنة محلياً**: خط مجمع الملك فهد العثماني لآيات المصحف (`public/fonts/KFGQPC-HAFS-Uthmanic-Script.ttf`، ترخيصه في `public/fonts/KFGQPC-EULA.txt`)، وخط Amiri النسخي لجسم التفسير (`public/fonts/Amiri-*.woff2`، SIL OFL 1.1 في `public/fonts/Amiri-OFL.txt`).
 
 ## طريقة التشغيل والبناء
 
