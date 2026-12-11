@@ -75,9 +75,9 @@ describe('1.4.16 wiring guards', () => {
     expect(wf).not.toContain('@capacitor/local-notifications@^8');
     expect(wf).toContain('--no-save');
     expect(wf).toContain('package-lock.json changed during the capacitor install');
-    expect(wf).toContain('v1.5.1');
+    expect(wf).toContain('v1.5.2');
     expect(wf).not.toContain('v1.4.17');
-    expect(read('RELEASE_NOTES.md')).toContain('versionCode 25');
+    expect(read('RELEASE_NOTES.md')).toContain('versionCode 26');
     expect(wf).not.toContain('versionCode 23');
     expect(wf).not.toContain('versionCode 22');
   });

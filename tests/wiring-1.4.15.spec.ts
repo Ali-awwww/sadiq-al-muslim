@@ -136,7 +136,7 @@ describe('1.4.15 wiring guards (static)', () => {
 
   it('173: workflow_dispatch defaults stay static strings (derivation closed-as-partial)', () => {
     const wf = read('.github/workflows/android-release.yml');
-    expect(wf).toContain('default: v1.5.1');
+    expect(wf).toContain('default: v1.5.2');
     // The version guard is the compensating control and still exists.
     expect(wf).toContain('Verify version consistency');
   });
