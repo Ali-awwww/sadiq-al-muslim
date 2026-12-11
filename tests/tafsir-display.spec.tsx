@@ -147,7 +147,7 @@ describe('tafsir display - plain text for copy', () => {
   });
 
   it('copyTextToClipboard writes and reports honestly', async () => {
-    const writeText = vi.fn(async () => undefined);
+    const writeText = vi.fn(async (_text: string) => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await expect(copyTextToClipboard('نص التفسير')).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith('نص التفسير');
@@ -155,7 +155,7 @@ describe('tafsir display - plain text for copy', () => {
   });
 
   it('copy button copies the full text and reports the result', async () => {
-    const writeText = vi.fn(async () => undefined);
+    const writeText = vi.fn(async (_text: string) => undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     const feedback: string[] = [];
     render(
