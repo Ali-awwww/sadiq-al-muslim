@@ -86,7 +86,8 @@ describe('161 - khatma reset is gated behind a confirm dialog', () => {
 
   it('the reset button only opens the confirm dialog', () => {
     expect(khatma).toContain('onClick={() => setConfirmResetOpen(true)}');
-    expect(khatma).toContain('سيُمسح كل تقدم الختمة — هل أنت متأكد؟');
+    expect(khatma).toContain('سيُمسح تقدم الختمة كله: الصفحات المنجزة وسجل القراءة');
+    expect(khatma).toContain('pageLog: [],');
     expect(khatma).toContain('role="dialog"');
   });
 

@@ -946,7 +946,7 @@ export async function cacheAndDownloadAudio(
   try {
     const res = await fetch(url, { signal });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      throw new Error(`تعذّر تنزيل الصوت (رمز الاستجابة ${res.status})`);
     }
     const clone = res.clone();
     if (typeof caches !== 'undefined') {

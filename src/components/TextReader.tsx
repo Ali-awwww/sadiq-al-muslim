@@ -419,7 +419,7 @@ export function TextReader({
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
             >
               <RotateCcw className="h-4 w-4" />
-              <span>إعادة المحاولة</span>
+              <span>إعادة تحميل السورة</span>
             </button>
           </div>
         ) : surahData ? (
@@ -615,7 +615,7 @@ export function TextReader({
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  <span>إعادة المحاولة</span>
+                  <span>إعادة تحميل التفسير</span>
                 </button>
               </div>
             ) : tafsirHtml ? (

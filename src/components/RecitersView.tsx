@@ -727,7 +727,7 @@ export function RecitersView({
       <header className="mb-6 border-b border-neutral-200 dark:border-neutral-800 pb-4">
         <h1 className="text-xl sm:text-2xl font-bold text-black dark:text-white">القرّاء</h1>
         <p className="mt-1 text-xs sm:text-sm text-neutral-500 dark:text-neutral-400">
-          استمع إلى المصحف المرتل كاملاً أو احفظ السور للاستماع دون اتصال
+          استمع إلى تلاوة القرّاء أو احفظ السور للاستماع دون اتصال
         </p>
         {reciters.length > 0 && unavailableNames.length > 0 && (
           <p className="mt-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">

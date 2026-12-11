@@ -10,9 +10,9 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { fetchAyahByNumber } from '../lib/api';
 import {
-  isStaleAyahOfDay,
   loadLastAyahOfDay,
   saveLastAyahOfDay,
+  staleAyahOfDayLabel,
 } from '../lib/ayahOfDay';
 import { applyLogPages, getPageLog } from '../lib/khatmaLog';
 import {
@@ -90,7 +90,7 @@ export function KhatmaView({
   const [ayahLoading, setAyahLoading] = useState(true);
   const [ayahError, setAyahError] = useState<string | null>(null);
   // 169: آية محفوظة تُعرض عند فشل الجلب (دون اتصال) مع وسمها.
-  const [ayahStale, setAyahStale] = useState(false);
+  const [ayahStaleLabel, setAyahStaleLabel] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
 
   const [notifStatus, setNotifStatus] = useState<string>(() => {
@@ -136,7 +136,7 @@ export function KhatmaView({
   const loadAyahOfDay = useCallback(async () => {
     setAyahLoading(true);
     setAyahError(null);
-    setAyahStale(false);
+    setAyahStaleLabel(null);
     try {
       const globalNum = getDeterministicAyahOfDayNumber(today);
       const res = await fetchAyahByNumber(globalNum);
@@ -147,7 +147,7 @@ export function KhatmaView({
       const cached = loadLastAyahOfDay();
       if (cached) {
         setAyahOfDay(cached.ayah);
-        setAyahStale(isStaleAyahOfDay(cached, today));
+        setAyahStaleLabel(staleAyahOfDayLabel(cached, today));
         setAyahError(null);
       } else {
         setAyahError('تعذّر تحميل آية اليوم. تحقق من اتصالك وحاول مجدداً.');
@@ -331,9 +331,9 @@ export function KhatmaView({
         <div className="mb-3 flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
           <span className="font-bold text-black dark:text-white">آية اليوم</span>
           <span className="flex items-center gap-2">
-            {ayahStale && (
+            {ayahStaleLabel && (
               <span className="rounded-full border border-amber-600/50 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-400">
-                آية الأمس (دون اتصال)
+                {ayahStaleLabel}
               </span>
             )}
             {ayahOfDay && (
@@ -547,7 +547,9 @@ export function KhatmaView({
               إعادة ضبط سجل الختمة؟
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-              سيُمسح كل تقدم الختمة — هل أنت متأكد؟
+              سيُمسح تقدم الختمة كله: الصفحات المنجزة وسجل القراءة
+              وسلسلتها وخطة الختمة — وتبقى إعدادات الهدف اليومي
+              والتذكيرات. هل أنت متأكد؟
             </p>
             <div className="mt-4 flex items-center gap-2">
               <button
@@ -557,6 +559,7 @@ export function KhatmaView({
                     clearKhatmaPlan({
                       ...prev,
                       completedPages: [],
+                      pageLog: [],
                       pagesReadToday: 0,
                       todayDate: today,
                     })

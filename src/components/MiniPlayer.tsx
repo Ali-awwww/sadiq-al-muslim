@@ -85,6 +85,27 @@ export function MiniPlayer() {
     activeTrack.ayahNumberInSurah ??
     (activeTrack.surahNumber === activeSurahNumber ? activeAyahInSurah : null);
   const sleepActive = sleepTimerEndsAt !== null;
+  // ص-9: النطاق الفعلي كما ستطبّقه طبقة الصوت (تقييد داخل آيات
+  // السورة وتبديل الترتيب إن كان «من» أكبر من «إلى») — يُعرض
+  // للمستخدم قبل البدء بدل التصحيح الصامت.
+  const clampRepeatAyah = (n: number) =>
+    Math.max(
+      1,
+      Math.min(
+        currentSurahAyahCount > 0 ? currentSurahAyahCount : Number.MAX_SAFE_INTEGER,
+        Math.floor(n) || 1
+      )
+    );
+  const effectiveRepeatFrom = Math.min(
+    clampRepeatAyah(repeatFrom),
+    clampRepeatAyah(repeatTo)
+  );
+  const effectiveRepeatTo = Math.max(
+    clampRepeatAyah(repeatFrom),
+    clampRepeatAyah(repeatTo)
+  );
+  const repeatRangeAdjusted =
+    effectiveRepeatFrom !== repeatFrom || effectiveRepeatTo !== repeatTo;
   const togglePanel = (panel: Exclude<PanelKind, null>) =>
     setOpenPanel((prev) => (prev === panel ? null : panel));
 
@@ -138,7 +159,7 @@ export function MiniPlayer() {
               </span>
               {activeTrack.isSample && (
                 <span className="shrink-0 text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
-                  (عينة)
+                  (صوت الآية)
                 </span>
               )}
             </div>
@@ -180,7 +201,7 @@ export function MiniPlayer() {
                     </span>
                   )}
                   {activeTrack.isSample && activeTrack.sampleFallback && (
-                    <span>عينة بديلة — لا تتوفر عينة للقارئ المختار</span>
+                    <span>صوت الآية بصوت {activeTrack.reciterName} — لا يتوفر صوت آية لقارئك المختار</span>
                   )}
                 </p>
               )}
@@ -419,6 +440,7 @@ export function MiniPlayer() {
                   value={repeatFrom}
                   onChange={(e) => setRepeatFrom(Number(e.target.value))}
                   aria-label="تكرار من الآية"
+                  aria-invalid={repeatRangeAdjusted}
                   className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                 />
               </label>
@@ -432,6 +454,7 @@ export function MiniPlayer() {
                   value={repeatTo}
                   onChange={(e) => setRepeatTo(Number(e.target.value))}
                   aria-label="تكرار إلى الآية"
+                  aria-invalid={repeatRangeAdjusted}
                   className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold text-black dark:border-neutral-800 dark:bg-black dark:text-white"
                 />
               </label>
@@ -441,6 +464,13 @@ export function MiniPlayer() {
                   : ''}
               </span>
             </div>
+            {repeatRangeAdjusted && (
+              <p role="status" className="mb-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                سيُصحَّح النطاق تلقائياً عند البدء: التكرار من الآية{' '}
+                {toArabicDigits(effectiveRepeatFrom)} إلى الآية{' '}
+                {toArabicDigits(effectiveRepeatTo)}.
+              </p>
+            )}
             <p className="mb-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-400">عدد المرات</p>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {REPEAT_COUNT_OPTIONS.map((count) => (

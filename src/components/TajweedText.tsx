@@ -45,7 +45,7 @@ export function TajweedLegend({ isDark }: { isDark: boolean }) {
           دليل ألوان التجويد
         </span>
         <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-          تلوين تقريبي للأحكام
+          تلوين إرشادي — أربعة أحكام فقط
         </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

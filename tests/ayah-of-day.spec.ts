@@ -3,6 +3,7 @@ import {
   isStaleAyahOfDay,
   loadLastAyahOfDay,
   saveLastAyahOfDay,
+  staleAyahOfDayLabel,
 } from '../src/lib/ayahOfDay';
 import type { Ayah } from '../src/types/quran';
 
@@ -76,5 +77,18 @@ describe('169 - ayah of the day offline fallback', () => {
     expect(isStaleAyahOfDay(stored, '2026-12-02')).toBe(true);
     expect(isStaleAyahOfDay(stored, '2026-12-01')).toBe(false);
     expect(isStaleAyahOfDay(null, '2026-12-02')).toBe(false);
+  });
+
+  it('stale label (K3): yesterday says أمس, older shows its real date', () => {
+    const yesterday = { ayah: AYAH, date: '2026-12-01' };
+    expect(staleAyahOfDayLabel(yesterday, '2026-12-02')).toBe(
+      'آية الأمس (دون اتصال)'
+    );
+    const older = { ayah: AYAH, date: '2026-11-20' };
+    expect(staleAyahOfDayLabel(older, '2026-12-02')).toBe(
+      'آخر آية محفوظة — ٢٠/١١/٢٠٢٦ (دون اتصال)'
+    );
+    expect(staleAyahOfDayLabel(yesterday, '2026-12-01')).toBeNull();
+    expect(staleAyahOfDayLabel(null, '2026-12-02')).toBeNull();
   });
 });

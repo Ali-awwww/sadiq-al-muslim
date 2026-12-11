@@ -515,7 +515,7 @@ export function UnderstandingView({
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-4">
             <div>
               <div className="text-sm font-bold text-black dark:text-white">
-                تلوين أحكام التجويد (تقريبي)
+                تلوين أحكام التجويد (إرشادي)
               </div>
               <div className="text-xs text-neutral-500 dark:text-neutral-400">
                 هذا المبدّل لهذه الزيارة فقط، ولا يغيّر إعداد ألوان التجويد

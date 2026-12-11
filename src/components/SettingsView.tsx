@@ -294,7 +294,7 @@ export function SettingsView({
           }
           className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
         >
-          <span>ألوان التجويد التقريبية</span>
+          <span>ألوان التجويد (إرشادية)</span>
           <span
             className={`flex h-6 w-6 items-center justify-center rounded-full border ${
               settings.tajweedEnabled
