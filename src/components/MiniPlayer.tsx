@@ -1,5 +1,5 @@
 import { Gauge, ListMusic, Loader2, Pause, Play, Repeat, RotateCcw, SkipBack, SkipForward, Timer, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useAudio } from '../context/AudioContext';
 import {
   PLAYBACK_SPEEDS,
@@ -11,7 +11,7 @@ import {
   isInfiniteRepeat,
   isRepeatDataReady,
 } from '../lib/audioPlayback';
-import { ayahsLabel, formatAudioTime, secondsLabel, timesLabel, toArabicDigits } from '../lib/arabic';
+import { ayahsLabel, formatAudioTime, minutesLabel, secondsLabel, timesLabel, toArabicDigits } from '../lib/arabic';
 
 type PanelKind = 'speed' | 'sleep' | 'repeat' | null;
 
@@ -26,6 +26,7 @@ export function MiniPlayer() {
     queueIndex,
     isPlaying,
     isLoading,
+    isStalled,
     error,
     playbackHint,
     currentTime,
@@ -64,8 +65,14 @@ export function MiniPlayer() {
   const [repeatCount, setRepeatCount] = useState(3);
   const [repeatGap, setRepeatGap] = useState(0);
 
+  // 3-18: التهيئة عند فتح اللوحة فقط — لا إعادة تهيئة أثناء
+  // بقائها مفتوحة، فانتقال الآية النشطة أثناء التلاوة لا يمحو
+  // تعديل المستخدم قبل بدء التكرار.
+  const prevOpenPanelRef = useRef<PanelKind>(null);
   useEffect(() => {
-    if (openPanel !== 'repeat') return;
+    const wasOpen = prevOpenPanelRef.current === 'repeat';
+    prevOpenPanelRef.current = openPanel;
+    if (openPanel !== 'repeat' || wasOpen) return;
     if (repeatSettings) {
       setRepeatFrom(repeatSettings.fromAyah);
       setRepeatTo(repeatSettings.toAyah);
@@ -78,7 +85,9 @@ export function MiniPlayer() {
       setRepeatCount(3);
       setRepeatGap(0);
     }
-  }, [openPanel, repeatSettings, activeAyahInSurah]);
+    // القيم تُقرأ لحظة الفتح فقط عمداً (3-18).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPanel]);
 
   if (!activeTrack) return null;
 
@@ -141,10 +150,12 @@ export function MiniPlayer() {
             value={duration > 0 ? currentTime : 0}
             onChange={(e) => seek(Number(e.target.value))}
             disabled={!duration}
-            className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-neutral-200 accent-black dark:bg-neutral-800 dark:accent-white"
-            style={{
-              backgroundSize: `${progressPct}% 100%`,
-            }}
+            className="sadiq-progress h-6 min-h-[24px] flex-1 cursor-pointer"
+            style={
+              {
+                '--sadiq-progress': `${progressPct}%`,
+              } as CSSProperties
+            }
           />
           <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400 w-14 text-right">
             {duration > 0 ? formatAudioTime(duration) : 'غير معروف'}
@@ -209,6 +220,17 @@ export function MiniPlayer() {
                   )}
                 </p>
               )}
+            {/* توقف البث ظاهر (الجولة ٣، 3-7): انقطاع الشبكة أثناء
+                التلاوة يُعلَن بدل صمت بواجهة «يُشغَّل». */}
+            {isStalled && !error && (
+              <p
+                role="status"
+                className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>توقف البث مؤقتاً — جارٍ التحميل…</span>
+              </p>
+            )}
             {/* حالة تحميل ظاهرة (1.4.16، 5): أثناء جلب توقيتات الآيات
                 يبقى التمييز والقفز على بديل الأوزان — يُرى الانتظار
                 بدل صمتٍ يصل 30 ثانية. المهلة نفسها لم تُقصَّر (E/2G). */}
@@ -253,7 +275,7 @@ export function MiniPlayer() {
                 aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
                 className="flex h-10 w-10 items-center justify-center rounded-full bg-black text-white dark:bg-white dark:text-black transition-transform active:scale-95"
               >
-                {isLoading ? (
+                {isLoading || isStalled ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : isPlaying ? (
                   <Pause className="h-4 w-4" />
@@ -393,7 +415,7 @@ export function MiniPlayer() {
                       Math.round(sleepTimerRemainingMs / 60000) === minutes
                   )}
                 >
-                  {toArabicDigits(minutes)} دقيقة
+                  {minutesLabel(minutes)}
                 </button>
               ))}
               <button

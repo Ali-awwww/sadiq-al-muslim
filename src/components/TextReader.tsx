@@ -3,9 +3,11 @@ import { Image as ImageIcon, Loader2, RotateCcw, X } from 'lucide-react';
 import { fetchIbnKathirByAyah, fetchSurahUthmani } from '../lib/api';
 import { sanitizeTafsirHtml } from '../lib/sanitize';
 import { shareAyahAsImage } from '../lib/shareImage';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   ayahsLabel,
   BASMALA_UTHMANI,
+  cleanSurahName,
   getRevelationLabel,
   resolvePageFromMeta,
   stripLeadingBasmala,
@@ -104,7 +106,11 @@ export function TextReader({
   onVisiblePageChange,
   onToggleControls,
 }: TextReaderProps) {
-  const [surahData, setSurahData] = useState<SurahData | null>(null);
+  const [surahDataRaw, setSurahDataRaw] = useState<SurahData | null>(null);
+  // نص معروض فقط إن كان للسورة الحالية (3-4): بيانات سورة سابقة
+  // باقية أثناء تحميل الجديدة لا تظهر تحت اسم الحالية.
+  const surahData =
+    surahDataRaw?.number === surahNumber ? surahDataRaw : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedGlobal, setSelectedGlobal] = useState<number | null>(null);
@@ -122,6 +128,12 @@ export function TextReader({
   const selectedAyah =
     surahData?.ayahs.find((a) => a.number === selectedGlobal) ?? null;
 
+  // إدارة تركيز ورقة التفسير (4-1): تركيز أولي داخلها، Escape
+  // يغلقها، Tab محبوس فيها، والتركيز يعود للآية عند الإغلاق.
+  const tafsirSheetRef = useDialogFocus(selectedAyah !== null, () =>
+    setSelectedGlobal(null)
+  );
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const ayahElsRef = useRef<Map<number, HTMLSpanElement>>(new Map());
   const lastReportedPageRef = useRef<number | null>(null);
@@ -129,14 +141,26 @@ export function TextReader({
   const onVisiblePageChangeRef = useRef(onVisiblePageChange);
   onVisiblePageChangeRef.current = onVisiblePageChange;
 
+  // حارس تسلسل (3-4): تقليب سريع عبر حدود السور — نتيجة أو خطأ
+  // قديم لا يمسح الأحدث ولا يُطفئ مؤشر تحميله.
+  const loadSeqRef = useRef(0);
   const loadSurah = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => seq === loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await fetchSurahUthmani(surahNumber);
-      setSurahData(res.data);
+      if (!isCurrent()) return;
+      if (res.data.number !== surahNumber) {
+        setSurahDataRaw(null);
+        setError('تعذر تحميل نص السورة. تحقق من الاتصال بالإنترنت.');
+        return;
+      }
+      setSurahDataRaw(res.data);
     } catch (err) {
-      setSurahData(null);
+      if (!isCurrent()) return;
+      setSurahDataRaw(null);
       setError(
         userErrorMessage(
           err,
@@ -144,7 +168,7 @@ export function TextReader({
         )
       );
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [surahNumber]);
 
@@ -436,7 +460,10 @@ export function TextReader({
             dir="rtl"
             className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center"
           >
-            <p className="max-w-sm text-sm font-medium text-neutral-800 dark:text-neutral-200">
+            <p
+              role="alert"
+              className="max-w-sm text-sm font-medium text-neutral-800 dark:text-neutral-200"
+            >
               {error}
             </p>
             <button
@@ -500,14 +527,24 @@ export function TextReader({
                       data-page={ayah.page}
                       data-hizb-quarter={ayah.hizbQuarter ?? ''}
                       role="button"
-                      aria-label={`الآية ${toArabicDigits(ayah.numberInSurah)} من سورة ${surahName}`}
+                      tabIndex={0}
+                      aria-pressed={isSelected}
+                      aria-label={`الآية ${toArabicDigits(ayah.numberInSurah)} من سورة ${cleanSurahName(surahName)}: ${displayText}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedGlobal((prev) =>
                           prev === ayah.number ? null : ayah.number
                         );
                       }}
-                      className={`cursor-pointer rounded-md px-1 transition-colors ${highlightClass}`}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSelectedGlobal((prev) =>
+                          prev === ayah.number ? null : ayah.number
+                        );
+                      }}
+                      className={`cursor-pointer rounded-md px-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-400 ${highlightClass}`}
                       style={{
                         boxDecorationBreak: 'clone',
                         WebkitBoxDecorationBreak: 'clone',
@@ -539,7 +576,7 @@ export function TextReader({
                   }}
                   className="min-h-[44px] rounded-xl border border-neutral-300 bg-white/70 px-4 py-2 text-xs font-bold text-black dark:border-neutral-700 dark:bg-black/60 dark:text-white"
                 >
-                  السورة السابقة: {prevSurah.name}
+                  السورة السابقة: {cleanSurahName(prevSurah.name)}
                 </button>
               ) : (
                 <span />
@@ -553,7 +590,7 @@ export function TextReader({
                   }}
                   className="min-h-[44px] rounded-xl border border-neutral-300 bg-white/70 px-4 py-2 text-xs font-bold text-black dark:border-neutral-700 dark:bg-black/60 dark:text-white"
                 >
-                  السورة التالية: {nextSurah.name}
+                  السورة التالية: {cleanSurahName(nextSurah.name)}
                 </button>
               ) : (
                 <span />
@@ -568,8 +605,11 @@ export function TextReader({
           it never reach the container's empty-space handler. */}
       {selectedAyah && (
         <div
+          ref={tafsirSheetRef}
+          tabIndex={-1}
           dir="rtl"
           role="dialog"
+          aria-modal="true"
           aria-label={`تفسير الآية ${toArabicDigits(selectedAyah.numberInSurah)}`}
           className={`absolute inset-x-0 z-30 flex max-h-[62%] flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl dark:border-neutral-700 dark:bg-[#16130e] ${
             hasActiveAudio ? 'bottom-[136px]' : 'bottom-0'
@@ -625,7 +665,10 @@ export function TextReader({
               </span>
             </p>
             {shareFeedback && (
-              <p className="mb-3 text-xs font-semibold text-black dark:text-white">
+              <p
+                role="status"
+                className="mb-3 text-xs font-semibold text-black dark:text-white"
+              >
                 {shareFeedback}
               </p>
             )}
@@ -636,7 +679,10 @@ export function TextReader({
               </div>
             ) : tafsirError ? (
               <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
-                <p className="text-sm text-neutral-700 dark:text-neutral-300">
+                <p
+                  role="alert"
+                  className="text-sm text-neutral-700 dark:text-neutral-300"
+                >
                   {tafsirError}
                 </p>
                 <button
@@ -688,7 +734,7 @@ export function TextReader({
           ? `الآية ${toArabicDigits(
               surahData.ayahs.find((a) => a.number === audioGlobalAyah)
                 ?.numberInSurah ?? 1
-            )} من سورة ${surahName} تُرتَّل الآن`
+            )} من سورة ${cleanSurahName(surahName)} تُرتَّل الآن`
           : ''}
       </div>
 

@@ -5,12 +5,37 @@ export interface TajweedSegment {
   rule: TajweedRule;
 }
 
+/**
+ * تمييز غير لوني لكل حكم (الجولة ٣، 4-19): نمط خط سفلي مختلف
+ * لكل حكم، فمن لا يميّز الألوان يعرف الحكم من النمط وحده.
+ * الشكل متوافق مع React.CSSProperties ليُدمج في style مباشرة:
+ * `style={{ color, ...item.decoration }}` في TajweedText،
+ * و`decorationLabel` نص يُعرض في الدليل بجانب كل حكم.
+ */
+export interface TajweedDecorationStyle {
+  textDecorationLine: 'underline';
+  textDecorationStyle: 'solid' | 'double' | 'dotted' | 'wavy';
+  textDecorationThickness: string;
+  textUnderlineOffset: string;
+}
+
+const decoration = (
+  style: TajweedDecorationStyle['textDecorationStyle']
+): TajweedDecorationStyle => ({
+  textDecorationLine: 'underline',
+  textDecorationStyle: style,
+  textDecorationThickness: '0.08em',
+  textUnderlineOffset: '0.22em',
+});
+
 export const TAJWEED_LEGEND: Array<{
   rule: Exclude<TajweedRule, 'none'>;
   label: string;
   description: string;
   lightColor: string;
   darkColor: string;
+  decoration: TajweedDecorationStyle;
+  decorationLabel: string;
 }> = [
   {
     rule: 'noon_tanwin',
@@ -18,6 +43,8 @@ export const TAJWEED_LEGEND: Array<{
     description: 'ن ساكنة أو تنوين (إظهار / إدغام / إقلاب / إخفاء)',
     lightColor: '#15803d',
     darkColor: '#4ade80',
+    decoration: decoration('solid'),
+    decorationLabel: 'خط سفلي متصل',
   },
   {
     rule: 'madd',
@@ -25,6 +52,8 @@ export const TAJWEED_LEGEND: Array<{
     description: 'حروف المد، وعلامة المد فوق الحرف، وآ، والألف الخنجرية',
     lightColor: '#b91c1c',
     darkColor: '#f87171',
+    decoration: decoration('double'),
+    decorationLabel: 'خط سفلي مزدوج',
   },
   {
     rule: 'qalqalah',
@@ -32,6 +61,8 @@ export const TAJWEED_LEGEND: Array<{
     description: 'حروف (ق ط ب ج د) عند السكون',
     lightColor: '#1d4ed8',
     darkColor: '#60a5fa',
+    decoration: decoration('dotted'),
+    decorationLabel: 'خط سفلي منقّط',
   },
   {
     rule: 'ghunnah',
@@ -39,8 +70,17 @@ export const TAJWEED_LEGEND: Array<{
     description: 'النون والميم المشددتان (نّ / مّ)',
     lightColor: '#7e22ce',
     darkColor: '#c084fc',
+    decoration: decoration('wavy'),
+    decorationLabel: 'خط سفلي متموّج',
   },
 ];
+
+/** زخرفة الحكم (أو undefined لـ'none') — للمستهلكين خارج الدليل. */
+export function getTajweedDecoration(
+  rule: TajweedRule
+): TajweedDecorationStyle | undefined {
+  return TAJWEED_LEGEND.find((item) => item.rule === rule)?.decoration;
+}
 
 const ARABIC_DIACRITICS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/;
 const SHADDA = '\u0651';

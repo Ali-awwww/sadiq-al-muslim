@@ -19,6 +19,7 @@ import {
   cleanSurahName,
   countLabel,
   getRevelationLabel,
+  normalizeArabicSearch,
   parsePageNumber,
   resolveJuzFromMeta,
   resolvePageFromMeta,
@@ -50,6 +51,8 @@ import { ReciterSheet } from './ReciterSheet';
 import { ListenButton } from './ListenButton';
 import { TextReader } from './TextReader';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { useDialogFocus } from '../hooks/useDialogFocus';
+import { notifyStorageSaveFailed } from '../hooks/useLocalStorage';
 import {
   calculateMushafScale,
   calculateSpreadScale,
@@ -148,6 +151,25 @@ export function MushafReader({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const svgObjectUrlMapRef = useRef<Map<number, string>>(new Map());
+  // بعد فك التركيب/التنظيف لا تُضاف روابط جديدة للخريطة
+  // (كانت تُضاف بعد مسحها فلا تُحرَّر أبداً — 3-13).
+  const svgUrlsDisposedRef = useRef(false);
+  const storeSvgObjectUrl = useCallback(
+    (page: number, objectUrl: string): string | null => {
+      if (svgUrlsDisposedRef.current) {
+        URL.revokeObjectURL(objectUrl);
+        return null;
+      }
+      const existing = svgObjectUrlMapRef.current.get(page);
+      if (existing) {
+        URL.revokeObjectURL(objectUrl);
+        return existing;
+      }
+      svgObjectUrlMapRef.current.set(page, objectUrl);
+      return objectUrl;
+    },
+    []
+  );
   const loadSeqRef = useRef<number>(0);
 
   const [activeModal, setActiveModal] = useState<ModalKind>(null);
@@ -157,6 +179,18 @@ export function MushafReader({
   const [pageJumpError, setPageJumpError] = useState<string | null>(null);
 
   const [reciterSheetOpen, setReciterSheetOpen] = useState(false);
+  // إدارة تركيز النوافذ (4-1): خطاف لكل نافذة — الانتقال من
+  // القائمة إلى الفهرس/البحث يغلق واحدة ويفتح أخرى فينتقل
+  // التركيز ويُحبس في الجديدة، لا يضيع عند فك تركيب القديمة.
+  const closeModal = useCallback(() => setActiveModal(null), []);
+  const menuDialogRef = useDialogFocus(activeModal === 'menu', closeModal);
+  const indexDialogRef = useDialogFocus(activeModal === 'index', closeModal);
+  const searchDialogRef = useDialogFocus(activeModal === 'search', closeModal);
+  const bookmarksDialogRef = useDialogFocus(
+    activeModal === 'bookmarks',
+    closeModal
+  );
+  const zoomDialogRef = useDialogFocus(activeModal === 'zoom', closeModal);
 
   // Text reading mode: flowing Uthmani text instead of the framed page image
   const [textMode, setTextMode] = useState(false);
@@ -209,6 +243,7 @@ export function MushafReader({
   // Auto-hide controls: hidden by default, toggled on page tap, auto-hides after ~3s of inactivity
   const [controlsVisible, setControlsVisible] = useState(false);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
 
   // استئناف القراءة لكل سورة: خريطة آخر موضع في كل سورة (مفتاح مستقل
   // عن آخر قراءة العام وعن الختمة)، وهدف الاستئناف الملتقط عند دخول
@@ -245,10 +280,22 @@ export function MushafReader({
     clearHideTimer();
     if (!activeModal && !reciterSheetOpen) {
       hideTimerRef.current = setTimeout(() => {
+        // لا إخفاء والتركيز داخل الترويسة (4-3): يُؤجَّل
+        // الإخفاء ما دام مستخدم لوحة مفاتيح/قارئ شاشة فيها.
+        if (
+          headerRef.current &&
+          document.activeElement &&
+          headerRef.current.contains(document.activeElement)
+        ) {
+          scheduleAutoHideRef.current();
+          return;
+        }
         setControlsVisible(false);
       }, 3000);
     }
   }, [clearHideTimer, activeModal, reciterSheetOpen]);
+  const scheduleAutoHideRef = useRef(scheduleAutoHide);
+  scheduleAutoHideRef.current = scheduleAutoHide;
 
   useEffect(() => {
     if (controlsVisible && !activeModal && !reciterSheetOpen) {
@@ -378,12 +425,7 @@ export function MushafReader({
           URL.revokeObjectURL(res.objectUrl);
           return;
         }
-        if (!svgObjectUrlMapRef.current.has(partner)) {
-          svgObjectUrlMapRef.current.set(partner, res.objectUrl);
-        } else {
-          URL.revokeObjectURL(res.objectUrl);
-        }
-        setSpreadPartnerUrl(svgObjectUrlMapRef.current.get(partner) ?? null);
+        setSpreadPartnerUrl(storeSvgObjectUrl(partner, res.objectUrl));
       })
       .catch(() => {
         if (!cancelled) setSpreadPartnerUrl(null);
@@ -391,7 +433,7 @@ export function MushafReader({
     return () => {
       cancelled = true;
     };
-  }, [spreadActive, spreadPartnerPage]);
+  }, [spreadActive, spreadPartnerPage, storeSvgObjectUrl]);
 
   // تكبير بإصبعين (184): مواضع الإصبعين ومسافتهما الابتدائية.
   // القرص يضبط pageZoom نفسه (60..130) — بلا حالة تكبير منفصلة.
@@ -501,15 +543,11 @@ export function MushafReader({
     if (svgObjectUrlMapRef.current.has(page)) return;
     try {
       const res = await fetchAndCacheMushafSvg(page);
-      if (svgObjectUrlMapRef.current.has(page)) {
-        URL.revokeObjectURL(res.objectUrl);
-      } else {
-        svgObjectUrlMapRef.current.set(page, res.objectUrl);
-      }
+      storeSvgObjectUrl(page, res.objectUrl);
     } catch {
       // silent prewarm failure
     }
-  }, []);
+  }, [storeSvgObjectUrl]);
 
   const pruneDistantObjectUrls = useCallback((anchorPage: number) => {
     for (const [p, url] of svgObjectUrlMapRef.current.entries()) {
@@ -541,22 +579,11 @@ export function MushafReader({
       setLoading((prev) => prev || !svgObjectUrlMapRef.current.size);
       try {
         const res = await fetchAndCacheMushafSvg(page);
-        if (loadSeqRef.current !== seq) {
-          if (!svgObjectUrlMapRef.current.has(page)) {
-            svgObjectUrlMapRef.current.set(page, res.objectUrl);
-          } else {
-            URL.revokeObjectURL(res.objectUrl);
-          }
+        const storedUrl = storeSvgObjectUrl(page, res.objectUrl);
+        if (loadSeqRef.current !== seq || storedUrl === null) {
           return;
         }
-        const existing = svgObjectUrlMapRef.current.get(page);
-        if (existing) {
-          URL.revokeObjectURL(res.objectUrl);
-          setPageSvgUrl(existing);
-        } else {
-          svgObjectUrlMapRef.current.set(page, res.objectUrl);
-          setPageSvgUrl(res.objectUrl);
-        }
+        setPageSvgUrl(storedUrl);
         setFromCache(res.fromCache);
         pruneDistantObjectUrls(page);
 
@@ -580,7 +607,7 @@ export function MushafReader({
         }
       }
     },
-    [pruneDistantObjectUrls, warmPageObjectUrl]
+    [pruneDistantObjectUrls, warmPageObjectUrl, storeSvgObjectUrl]
   );
 
   useEffect(() => {
@@ -589,7 +616,9 @@ export function MushafReader({
 
   // Cleanup all cached object URLs & transition timers on unmount
   useEffect(() => {
+    svgUrlsDisposedRef.current = false;
     return () => {
+      svgUrlsDisposedRef.current = true;
       if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
       if (enterTimerRef.current) clearTimeout(enterTimerRef.current);
       for (const url of svgObjectUrlMapRef.current.values()) {
@@ -651,7 +680,8 @@ export function MushafReader({
     try {
       localStorage.setItem(RESUME_BY_SURAH_KEY, JSON.stringify(next));
     } catch {
-      // التخزين غير متاح: يبقى الاستئناف للجلسة الحالية فقط.
+      // فشل الحفظ يُعلَن لا يُبتلع (2-1).
+      notifyStorageSaveFailed();
     }
   }, [
     currentPage,
@@ -1153,9 +1183,7 @@ export function MushafReader({
   // تسمية صورة الصفحة (3-14): اسم بلا تكرار «سورة سورة»، وصفحة
   // العرض المزدوج الثانية تُنسب لسورة بدايتها هي من بيانات الفهرس،
   // لا لسورة الصفحة الأساسية؛ وعند غياب البيانات تُحذف النسبة.
-  const primarySurahLabel = `سورة ${cleanSurahName(
-    primarySurah.surahName.replace(/^سُورَةُ\s+/, '')
-  )}`;
+  const primarySurahLabel = `سورة ${cleanSurahName(primarySurah.surahName)}`;
   const spreadPartnerSurahLabel = (() => {
     if (spreadPartnerPage === null) return null;
     const ref = meta?.pages.references?.[spreadPartnerPage - 1];
@@ -1169,9 +1197,11 @@ export function MushafReader({
     const list = meta?.surahs.references ?? [];
     const q = surahFilter.trim();
     if (!q) return list;
+    // تطبيع الطرفين (4-13): «البقرة» بلا تشكيل تجد الاسم المشكّل.
+    const normalizedQ = normalizeArabicSearch(q);
     return list.filter(
       (s) =>
-        s.name.includes(q) ||
+        normalizeArabicSearch(s.name).includes(normalizedQ) ||
         s.englishName.toLowerCase().includes(q.toLowerCase()) ||
         String(s.number) === q
     );
@@ -1184,7 +1214,19 @@ export function MushafReader({
       }`}
     >
       {/* Compact Floating Header with Single Menu Button */}
+      <h1 className="sr-only">
+        المصحف — {primarySurahLabel}، صفحة {toArabicDigits(currentPage)}
+      </h1>
       <header
+        ref={(el) => {
+          headerRef.current = el;
+          // inert + visibility (4-3): الترويسة المخفية لا تصلها
+          // لوحة المفاتيح ولا قارئ الشاشة ولا تُفعَّل وهي غائبة.
+          if (el) {
+            (el as HTMLElement & { inert: boolean }).inert = !controlsVisible;
+          }
+        }}
+        aria-hidden={!controlsVisible}
         onClick={(e) => {
           e.stopPropagation();
           scheduleAutoHide();
@@ -1199,7 +1241,9 @@ export function MushafReader({
         }}
         className={
           'fixed top-0 left-0 right-0 z-30 pt-safe border-b border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 transition-opacity duration-300 ' +
-          (controlsVisible ? 'opacity-100' : 'pointer-events-none opacity-0')
+          (controlsVisible
+            ? 'visible opacity-100'
+            : 'invisible pointer-events-none opacity-0')
         }
       >
         <div className="mx-auto flex max-w-4xl items-center justify-start gap-2 px-3 py-2">
@@ -1292,7 +1336,7 @@ export function MushafReader({
               className="flex flex-col items-center justify-center gap-3 text-sm text-neutral-700"
             >
               <Loader2 className="h-7 w-7 animate-spin text-black" />
-              <span>جارٍ تحميل صفحة {toArabicDigits(currentPage)}...</span>
+              <span role="status">جارٍ تحميل صفحة {toArabicDigits(currentPage)}...</span>
             </div>
           ) : error && !pageSvgUrl ? (
             <div
@@ -1320,7 +1364,50 @@ export function MushafReader({
                    اليمنى (الأسبق) في صف LTR — الإقران RTL. F5: صفحة
                    منفردة (1 أو 604) يسبقها فراغ بعرض صفحة فتستقر في
                    النصف الأيمن حسب هندسة العرض بدل المنتصف. */
-                <div dir="ltr" className="flex items-center justify-center">
+                <div dir="rtl" className="flex items-center justify-center">
+                  {/* ترتيب DOM من الأقدم (اليمنى) إلى الأحدث
+                      (اليسرى) ليقرأ قارئ الشاشة بترتيب القراءة،
+                      وdir=rtl يضع الأقدم يميناً بصرياً كما هو.
+                      alt وحده بلا aria-label مكرر (4-11). */}
+                  {[spreadPair.right, spreadPair.left]
+                    .filter((page): page is number => page !== null)
+                    .map((page) => {
+                      const url =
+                        page === currentPage ? pageSvgUrl : spreadPartnerUrl;
+                      const label =
+                        page === currentPage
+                          ? primarySurahLabel
+                          : spreadPartnerSurahLabel;
+                      return url ? (
+                        <img
+                          key={page}
+                          src={url}
+                          alt={`صفحة ${toArabicDigits(page)} من المصحف المدني${label ? ` — ${label}` : ''}`}
+                          width={spreadPageWidthPx}
+                          height={spreadPageHeightPx}
+                          draggable={false}
+                          style={{
+                            width: `${spreadPageWidthPx}px`,
+                            height: `${spreadPageHeightPx}px`,
+                            maxWidth: 'none',
+                            maxHeight: 'none',
+                            filter: isDark
+                              ? 'brightness(0.85) contrast(0.95)'
+                              : undefined,
+                          }}
+                          className="block object-contain pointer-events-none select-none"
+                        />
+                      ) : (
+                        <span
+                          key={page}
+                          style={{
+                            width: `${spreadPageWidthPx}px`,
+                            height: `${spreadPageHeightPx}px`,
+                          }}
+                          className="block"
+                        />
+                      );
+                    })}
                   {spreadSoloSpacerPx > 0 && (
                     <span
                       aria-hidden="true"
@@ -1332,110 +1419,12 @@ export function MushafReader({
                       className="block shrink-0"
                     />
                   )}
-                  {spreadPair.left !== null &&
-                    (spreadPair.left === currentPage ? (
-                      pageSvgUrl && (
-                        <img
-                          src={pageSvgUrl}
-                          alt={`صفحة ${toArabicDigits(currentPage)} من المصحف المدني — ${primarySurahLabel}`}
-                          role="img"
-                          aria-label={`صفحة ${toArabicDigits(currentPage)} من المصحف، ${primarySurahLabel}`}
-                          width={spreadPageWidthPx}
-                          height={spreadPageHeightPx}
-                          draggable={false}
-                          style={{
-                            width: `${spreadPageWidthPx}px`,
-                            height: `${spreadPageHeightPx}px`,
-                            maxWidth: 'none',
-                            maxHeight: 'none',
-                            filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
-                          }}
-                          className="block object-contain pointer-events-none select-none"
-                        />
-                      )
-                    ) : spreadPartnerUrl ? (
-                      <img
-                        src={spreadPartnerUrl}
-                        alt={`صفحة ${toArabicDigits(spreadPair.left)} من المصحف المدني${spreadPartnerSurahLabel ? ` — ${spreadPartnerSurahLabel}` : ''}`}
-                        role="img"
-                        aria-label={`صفحة ${toArabicDigits(spreadPair.left)} من المصحف${spreadPartnerSurahLabel ? `، ${spreadPartnerSurahLabel}` : ''}`}
-                        width={spreadPageWidthPx}
-                        height={spreadPageHeightPx}
-                        draggable={false}
-                        style={{
-                          width: `${spreadPageWidthPx}px`,
-                          height: `${spreadPageHeightPx}px`,
-                          maxWidth: 'none',
-                          maxHeight: 'none',
-                          filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
-                        }}
-                        className="block object-contain pointer-events-none select-none"
-                      />
-                    ) : (
-                      <span
-                        style={{
-                          width: `${spreadPageWidthPx}px`,
-                          height: `${spreadPageHeightPx}px`,
-                        }}
-                        className="block"
-                      />
-                    ))}
-                  {spreadPair.right !== null &&
-                    (spreadPair.right === currentPage ? (
-                      pageSvgUrl && (
-                        <img
-                          src={pageSvgUrl}
-                          alt={`صفحة ${toArabicDigits(currentPage)} من المصحف المدني — ${primarySurahLabel}`}
-                          role="img"
-                          aria-label={`صفحة ${toArabicDigits(currentPage)} من المصحف، ${primarySurahLabel}`}
-                          width={spreadPageWidthPx}
-                          height={spreadPageHeightPx}
-                          draggable={false}
-                          style={{
-                            width: `${spreadPageWidthPx}px`,
-                            height: `${spreadPageHeightPx}px`,
-                            maxWidth: 'none',
-                            maxHeight: 'none',
-                            filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
-                          }}
-                          className="block object-contain pointer-events-none select-none"
-                        />
-                      )
-                    ) : spreadPartnerUrl ? (
-                      <img
-                        src={spreadPartnerUrl}
-                        alt={`صفحة ${toArabicDigits(spreadPair.right)} من المصحف المدني${spreadPartnerSurahLabel ? ` — ${spreadPartnerSurahLabel}` : ''}`}
-                        role="img"
-                        aria-label={`صفحة ${toArabicDigits(spreadPair.right)} من المصحف${spreadPartnerSurahLabel ? `، ${spreadPartnerSurahLabel}` : ''}`}
-                        width={spreadPageWidthPx}
-                        height={spreadPageHeightPx}
-                        draggable={false}
-                        style={{
-                          width: `${spreadPageWidthPx}px`,
-                          height: `${spreadPageHeightPx}px`,
-                          maxWidth: 'none',
-                          maxHeight: 'none',
-                          filter: isDark ? 'brightness(0.85) contrast(0.95)' : undefined,
-                        }}
-                        className="block object-contain pointer-events-none select-none"
-                      />
-                    ) : (
-                      <span
-                        style={{
-                          width: `${spreadPageWidthPx}px`,
-                          height: `${spreadPageHeightPx}px`,
-                        }}
-                        className="block"
-                      />
-                    ))}
                 </div>
               ) : (
                 pageSvgUrl && (
                   <img
                     src={pageSvgUrl}
                     alt={`صفحة ${toArabicDigits(currentPage)} من المصحف المدني — ${primarySurahLabel}`}
-                    role="img"
-                    aria-label={`صفحة ${toArabicDigits(currentPage)} من المصحف، ${primarySurahLabel}`}
                     width={pageWidthPx}
                     height={pageHeightPx}
                     draggable={false}
@@ -1548,7 +1537,10 @@ export function MushafReader({
       )}
 
       {syncNotice && (
-        <div className="fixed top-16 left-3 right-3 z-40 flex justify-center pointer-events-none">
+        <div
+          role="status"
+          className="fixed top-16 left-3 right-3 z-40 flex justify-center pointer-events-none"
+        >
           <div className="rounded-xl border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-black shadow-sm dark:border-neutral-700 dark:bg-black dark:text-white">
             {syncNotice}
           </div>
@@ -1562,6 +1554,7 @@ export function MushafReader({
           onClick={() => setActiveModal(null)}
         >
           <div
+            ref={menuDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="قائمة الصفحة"
@@ -1633,6 +1626,7 @@ export function MushafReader({
                 }}
                 className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-neutral-200 bg-neutral-50 p-4 text-center transition-all hover:bg-neutral-100 active:scale-98 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800/80"
                 aria-label={textMode ? 'عرض صفحة المصحف' : 'عرض نصي'}
+                aria-pressed={textMode}
               >
                 {textMode ? (
                   <Image className="h-6 w-6 text-black dark:text-white" />
@@ -1660,7 +1654,7 @@ export function MushafReader({
                   {textMode ? 'حجم النص' : 'حجم عرض الصفحة'}
                 </span>
                 <span className="text-xs text-neutral-600 dark:text-neutral-300">
-                  {toArabicDigits(pageZoom)}%
+                  {toArabicDigits(pageZoom)}٪
                 </span>
               </button>
 
@@ -1758,6 +1752,7 @@ export function MushafReader({
           onClick={() => setActiveModal(null)}
         >
           <div
+            ref={indexDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="فهرس المصحف"
@@ -1781,6 +1776,7 @@ export function MushafReader({
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={indexTab === t}
                   onClick={() => setIndexTab(t)}
                   className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
                     indexTab === t
@@ -1796,15 +1792,15 @@ export function MushafReader({
             {metaLoading && indexTab !== 'page' ? (
               <div className="flex flex-col items-center justify-center py-12 gap-3 text-sm text-neutral-500">
                 <Loader2 className="h-6 w-6 animate-spin text-black dark:text-white" />
-                <span>جارٍ تحميل الفهرس...</span>
+                <span role="status">جارٍ تحميل الفهرس...</span>
               </div>
             ) : metaError && indexTab !== 'page' ? (
               <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
-                <p className="text-sm text-neutral-700 dark:text-neutral-300">{metaError}</p>
+                <p role="alert" className="text-sm text-neutral-700 dark:text-neutral-300">{metaError}</p>
                 <button
                   type="button"
                   onClick={onRetryMeta}
-                  className="inline-flex items-center gap-2 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>إعادة المحاولة</span>
@@ -1814,10 +1810,11 @@ export function MushafReader({
               <>
                 <input
                   type="search"
+                  aria-label="بحث السور بالاسم العربي أو الإنجليزي أو الرقم"
                   value={surahFilter}
                   onChange={(e) => setSurahFilter(e.target.value)}
                   placeholder="ابحث باسم السورة عربياً أو إنجليزياً أو برقمها..."
-                  className="mb-3 w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
+                  className="mb-3 min-h-[44px] w-full rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:placeholder:text-neutral-400 dark:focus:border-white"
                 />
                 <div className="flex-1 overflow-y-auto divide-y divide-neutral-200 dark:divide-neutral-800">
                   {filteredSurahs.length === 0 && surahFilter.trim() && (
@@ -1923,11 +1920,15 @@ export function MushafReader({
               </div>
             ) : (
               <form onSubmit={handlePageJumpSubmit} className="space-y-4 py-4">
-                <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400">
+                <label
+                  htmlFor="page-jump-input"
+                  className="block text-xs font-medium text-neutral-600 dark:text-neutral-400"
+                >
                   أدخل رقم الصفحة (١ إلى ٦٠٤)
                 </label>
                 <div className="flex items-center gap-2">
                   <input
+                    id="page-jump-input"
                     type="text"
                     inputMode="numeric"
                     value={pageJumpInput}
@@ -1935,8 +1936,10 @@ export function MushafReader({
                       setPageJumpInput(e.target.value);
                       setPageJumpError(null);
                     }}
-                    aria-label="رقم الصفحة للانتقال إليها"
                     aria-invalid={pageJumpError !== null}
+                    aria-describedby={
+                      pageJumpError ? 'page-jump-error' : undefined
+                    }
                     className="flex-1 rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base font-bold tabular-nums text-black focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-white dark:focus:border-white"
                   />
                   <button
@@ -1948,6 +1951,7 @@ export function MushafReader({
                 </div>
                 {pageJumpError && (
                   <p
+                    id="page-jump-error"
                     role="alert"
                     className="text-sm font-semibold text-red-600 dark:text-red-400"
                   >
@@ -1967,6 +1971,7 @@ export function MushafReader({
           onClick={() => setActiveModal(null)}
         >
           <div
+            ref={searchDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="البحث في القرآن الكريم"
@@ -1990,10 +1995,11 @@ export function MushafReader({
             <form onSubmit={handleSearchSubmit} className="mb-3 flex gap-2">
               <input
                 type="search"
+                aria-label="البحث في نص القرآن الكريم"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="اكتب كلمة أو جملة قرآنية..."
-                className="flex-1 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-white dark:focus:border-white"
+                className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-700 dark:bg-black dark:text-white dark:placeholder:text-neutral-400 dark:focus:border-white"
               />
               <button
                 type="submit"
@@ -2007,11 +2013,14 @@ export function MushafReader({
             {searching ? (
               <div className="flex flex-col items-center justify-center py-12 gap-2 text-sm text-neutral-500">
                 <Loader2 className="h-6 w-6 animate-spin text-black dark:text-white" />
-                <span>جارٍ البحث...</span>
+                <span role="status">جارٍ البحث...</span>
               </div>
             ) : searchError ? (
               <div className="flex flex-col items-center justify-center py-8 gap-3 text-center">
-                <p className="text-sm text-neutral-700 dark:text-neutral-300">
+                <p
+                  role="alert"
+                  className="text-sm text-neutral-700 dark:text-neutral-300"
+                >
                   {searchError}
                 </p>
                 <button
@@ -2024,7 +2033,10 @@ export function MushafReader({
                 </button>
               </div>
             ) : searchedOnce && searchResults.length === 0 ? (
-              <div className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
+              <div
+                role="status"
+                className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400"
+              >
                 لا توجد نتائج مطابقة لهذا البحث.
               </div>
             ) : !searchedOnce ? (
@@ -2069,6 +2081,7 @@ export function MushafReader({
                 {searchCount > searchVisibleCount && (
                   <button
                     type="button"
+                    aria-expanded={searchVisibleCount > 60}
                     onClick={() => setSearchVisibleCount((prev) => prev + 60)}
                     className="mt-2 min-h-[44px] w-full rounded-xl border border-neutral-300 bg-neutral-50 px-4 text-sm font-bold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
                   >
@@ -2089,6 +2102,7 @@ export function MushafReader({
           onClick={() => setActiveModal(null)}
         >
           <div
+            ref={bookmarksDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="العلامات المرجعية"
@@ -2158,6 +2172,7 @@ export function MushafReader({
           onClick={() => setActiveModal(null)}
         >
           <div
+            ref={zoomDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={textMode ? 'تكبير وتصغير حجم النص' : 'تكبير وتصغير عرض الصفحة'}
@@ -2181,7 +2196,7 @@ export function MushafReader({
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span>{textMode ? 'حجم الخط' : 'العرض'}</span>
-                <span className="tabular-nums">{toArabicDigits(pageZoom)}%</span>
+                <span className="tabular-nums">{toArabicDigits(pageZoom)}٪</span>
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -2215,7 +2230,7 @@ export function MushafReader({
                 <button
                   type="button"
                   onClick={() => onChangePageZoom(100)}
-                  className="text-xs font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                  className="inline-flex min-h-[40px] items-center px-2 text-xs font-semibold text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
                 >
                   إعادة الضبط (١٠٠٪)
                 </button>

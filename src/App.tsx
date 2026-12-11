@@ -9,7 +9,7 @@ import { SettingsView } from './components/SettingsView';
 import { UnderstandingView } from './components/UnderstandingView';
 import { UpdateInstallButton } from './components/UpdateInstallButton';
 import { AudioProvider, useAudio } from './context/AudioContext';
-import { useLocalStorage } from './hooks/useLocalStorage';
+import { notifyStorageSaveFailed, useLocalStorage } from './hooks/useLocalStorage';
 import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString, userErrorMessage } from './lib/arabic';
 import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
@@ -53,33 +53,136 @@ const DEFAULT_KHATMA: KhatmaState = {
   pageLog: [],
 };
 
+/** مدققات شكل القيم المحفوظة (3-10): JSON صالح نحوياً بشكل خاطئ
+ * كان يُقبل فيُسقط الواجهة عند الفتح — عند فشل التحقق يرجع
+ * الخطاف للقيمة الافتراضية بدل تمرير شكل مكسور للمستهلكين. */
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const isFiniteNumber = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v);
+const isOptionalBoolean = (v: unknown) => v === undefined || typeof v === 'boolean';
+const isOptionalString = (v: unknown) => v === undefined || typeof v === 'string';
+const isOptionalFiniteNumber = (v: unknown) => v === undefined || isFiniteNumber(v);
+
+function isValidSettings(v: unknown): boolean {
+  return (
+    isRecord(v) &&
+    (v.theme === 'light' || v.theme === 'dark' || v.theme === 'system') &&
+    isFiniteNumber(v.fontSize) &&
+    isFiniteNumber(v.defaultReciterId) &&
+    isOptionalBoolean(v.tajweedEnabled) &&
+    isOptionalBoolean(v.keepAwake) &&
+    isOptionalBoolean(v.autoScrollEnabled) &&
+    isOptionalFiniteNumber(v.autoScrollSpeed) &&
+    isOptionalBoolean(v.spreadEnabled)
+  );
+}
+
+function isValidBookmarks(v: unknown): boolean {
+  return (
+    Array.isArray(v) &&
+    v.every(
+      (b) =>
+        isRecord(b) &&
+        typeof b.id === 'string' &&
+        (b.type === 'page' || b.type === 'ayah') &&
+        isFiniteNumber(b.page) &&
+        isOptionalFiniteNumber(b.surahNumber) &&
+        isOptionalString(b.surahName) &&
+        isOptionalFiniteNumber(b.ayahNumber) &&
+        isOptionalString(b.ayahText) &&
+        isOptionalFiniteNumber(b.createdAt)
+    )
+  );
+}
+
+function isValidLastRead(v: unknown): boolean {
+  return (
+    v === null ||
+    (isRecord(v) &&
+      isFiniteNumber(v.page) &&
+      isFiniteNumber(v.surahNumber) &&
+      typeof v.surahName === 'string' &&
+      isFiniteNumber(v.ayahNumber) &&
+      isOptionalFiniteNumber(v.updatedAt))
+  );
+}
+
+function isValidKhatma(v: unknown): boolean {
+  return (
+    isRecord(v) &&
+    isFiniteNumber(v.dailyGoalPages) &&
+    Array.isArray(v.completedPages) &&
+    v.completedPages.every(isFiniteNumber) &&
+    typeof v.todayDate === 'string' &&
+    isFiniteNumber(v.pagesReadToday) &&
+    typeof v.reminderEnabled === 'boolean' &&
+    typeof v.reminderTime === 'string' &&
+    isOptionalBoolean(v.reminderEnabled2) &&
+    isOptionalString(v.reminderTime2) &&
+    isOptionalBoolean(v.eveningNudgeEnabled) &&
+    isOptionalString(v.eveningNudgeTime) &&
+    (v.pageLog === undefined ||
+      (Array.isArray(v.pageLog) &&
+        v.pageLog.every(
+          (e) => isRecord(e) && isFiniteNumber(e.page) && typeof e.date === 'string'
+        ))) &&
+    isOptionalFiniteNumber(v.khatmaPlanDays) &&
+    isOptionalString(v.khatmaPlanStartedOn) &&
+    isOptionalFiniteNumber(v.khatmaPlanStartCompleted)
+  );
+}
+
+const TAB_TITLES: Record<AppTab, string> = {
+  mushaf: 'المصحف',
+  reciters: 'القرّاء',
+  understanding: 'التفسير',
+  khatma: 'الختمة',
+  settings: 'الإعدادات',
+};
+
 function AppShell() {
   const { activeTrack } = useAudio();
 
   const [activeTab, setActiveTab] = useState<AppTab>('mushaf');
+  // إعلان تبديل التبويب لقارئ الشاشة (4-10) — يُضبط عند التبديل
+  // الفعلي فقط لا عند أول فتح.
+  const [tabAnnouncement, setTabAnnouncement] = useState('');
+  const selectTab = useCallback(
+    (tab: AppTab) => {
+      if (tab !== activeTab) setTabAnnouncement(TAB_TITLES[tab]);
+      setActiveTab(tab);
+    },
+    [activeTab]
+  );
   const [mushafControlsVisible, setMushafControlsVisible] = useState(false);
   // Update check: launch card state
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [settings, setSettings] = useLocalStorage<AppSettings>(
     'sadiq_settings_v1',
-    DEFAULT_SETTINGS
+    DEFAULT_SETTINGS,
+    isValidSettings
   );
   const [bookmarks, setBookmarks] = useLocalStorage<BookmarkItem[]>(
     'sadiq_bookmarks_v1',
-    []
+    [],
+    isValidBookmarks
   );
   const [lastRead, setLastRead] = useLocalStorage<LastReadPosition | null>(
     'sadiq_last_read_v1',
-    null
+    null,
+    isValidLastRead
   );
   const [khatma, setKhatma] = useLocalStorage<KhatmaState>(
     'sadiq_khatma_v1',
-    DEFAULT_KHATMA
+    DEFAULT_KHATMA,
+    isValidKhatma
   );
 
   const [pageZoom, setPageZoom] = useLocalStorage<number>(
     'sadiq_mushaf_zoom_v1',
-    100
+    100,
+    isFiniteNumber
   );
   const [currentPage, setCurrentPage] = useState<number>(() => lastRead?.page ?? 1);
   const [tafsirTarget] = useState<{ surah: number; ayah: number }>({
@@ -118,7 +221,16 @@ function AppShell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
+    // theme-color يطابق المظهر الفعلي (4-18).
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', isDark ? '#000000' : '#ffffff');
   }, [isDark]);
+
+  // عنوان المستند يتبع التبويب الحالي (4-10).
+  useEffect(() => {
+    document.title = `صديق المسلم – ${TAB_TITLES[activeTab]}`;
+  }, [activeTab]);
 
   const loadMeta = useCallback(async () => {
     setMetaLoading(true);
@@ -204,9 +316,16 @@ function AppShell() {
 
     const checkReminder = () => {
       const now = new Date();
-      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(
-        now.getMinutes()
-      ).padStart(2, '0')}`;
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+      // نافذة سماح (3-20): خنق المؤقّتات في الخلفية قد يتجاوز
+      // دقيقة التذكير تماماً فيضيع ذلك اليوم — يُطلق إن مرّت
+      // دقيقته قبل أقل من ١٥ دقيقة، وبحارس التاريخ لا يتكرر.
+      const isDue = (time: string) => {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+        if (!m) return false;
+        const diff = nowMinutes - (Number(m[1]) * 60 + Number(m[2]));
+        return diff >= 0 && diff < 15;
+      };
       const todayStr = getTodayDateString();
       // إشعار الورد اليومي (الوقتان الأول والثاني): مرة واحدة
       // لكل وقت في اليوم، بحارس التاريخ الخاص بكل وقت.
@@ -216,20 +335,25 @@ function AppShell() {
         const { title, body } = wirdReminderText(lastRead?.page ?? 1);
         new Notification(title, { body });
       };
-      if (khatma.reminderEnabled && hhmm === khatma.reminderTime) {
+      if (khatma.reminderEnabled && isDue(khatma.reminderTime)) {
         notifyWirdOnce(lastNotifiedDateRef);
       }
-      // 181: وقت التذكير الثاني (ويب).
+      // 181: وقت التذكير الثاني (ويب). إن ساوى الوقت الأول
+      // فإشعار واحد يكفي — لا إشعاران متماثلان (3-20).
       if (
         khatma.reminderEnabled2 &&
-        hhmm === (khatma.reminderTime2 ?? '20:00')
+        !(
+          khatma.reminderEnabled &&
+          (khatma.reminderTime2 ?? '20:00') === khatma.reminderTime
+        ) &&
+        isDue(khatma.reminderTime2 ?? '20:00')
       ) {
         notifyWirdOnce(lastNotified2DateRef);
       }
       // 181: تذكير الفوات المسائي (ويب) — فقط إن لم تُقرأ أي صفحة اليوم.
       if (
         khatma.eveningNudgeEnabled &&
-        hhmm === (khatma.eveningNudgeTime ?? '21:00') &&
+        isDue(khatma.eveningNudgeTime ?? '21:00') &&
         lastNudgedDateRef.current !== todayStr &&
         pagesToday === 0
       ) {
@@ -240,6 +364,9 @@ function AppShell() {
       }
     };
 
+    // فحص فوري عند الفتح/التفعيل حتى لا ينتظر التذكير المستحق
+    // أول نبضة بعد ٣٠ ثانية داخل نافذة السماح.
+    checkReminder();
     const interval = setInterval(checkReminder, 30000);
     return () => clearInterval(interval);
   }, [
@@ -281,7 +408,8 @@ function AppShell() {
     try {
       localStorage.setItem(ONBOARDING_DONE_KEY, '1');
     } catch {
-      // تجاهل.
+      // فشله يعيد المعالج كل فتح — يُعلَن لا يُبتلع (2-1).
+      notifyStorageSaveFailed();
     }
     setOnboardingDone(true);
   }, []);
@@ -305,8 +433,14 @@ function AppShell() {
         reminderEnabled: choices.reminderEnabled,
         reminderTime: choices.reminderTime,
       }));
-      if (choices.reminderEnabled) {
-        void syncWirdReminder(true, choices.reminderTime);
+      if (choices.reminderEnabled && isNativePlatform()) {
+        // نتيجة الجدولة لا تُهمل (3-9): فشلها يعني لا تذكير
+        // مجدولاً، فلا تبقى الواجهة تقول «مفعّل».
+        void syncWirdReminder(true, choices.reminderTime).then((ok) => {
+          if (!ok) {
+            setKhatma((prev) => ({ ...prev, reminderEnabled: false }));
+          }
+        });
       }
       finishOnboarding();
     },
@@ -351,9 +485,9 @@ function AppShell() {
   const handleJumpToPageFromKhatma = useCallback(
     (page: number) => {
       setCurrentPage(page);
-      setActiveTab('mushaf');
+      selectTab('mushaf');
     },
-    []
+    [selectTab]
   );
 
   return (
@@ -365,6 +499,10 @@ function AppShell() {
           : `min-h-screen ${activeTrack ? 'pb-36' : 'pb-20'}`
       }`}
     >
+      <div role="status" aria-live="polite" className="sr-only">
+        {tabAnnouncement}
+      </div>
+
       {activeTab === 'mushaf' && (
         <MushafReader
           currentPage={currentPage}
@@ -443,7 +581,7 @@ function AppShell() {
 
       {updateInfo && (
         <div
-          role="region"
+          role="status"
           aria-label="تحديث جديد متوفر"
           className={`fixed inset-x-3 z-50 mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 ${
             activeTrack ? 'bottom-44' : 'bottom-20'
@@ -493,7 +631,7 @@ function AppShell() {
             type="button"
             aria-label="إغلاق تنبيه فشل الحفظ"
             onClick={() => setStorageSaveFailed(false)}
-            className="min-h-[36px] shrink-0 rounded-xl border border-neutral-200 px-3 text-xs font-bold text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
+            className="min-h-[40px] shrink-0 rounded-xl border border-neutral-200 px-3 text-xs font-bold text-neutral-700 dark:border-neutral-800 dark:text-neutral-300"
           >
             إغلاق
           </button>
@@ -502,7 +640,7 @@ function AppShell() {
 
       <MiniPlayer />
       {(activeTab !== 'mushaf' || mushafControlsVisible) && (
-        <BottomTabBar activeTab={activeTab} onSelectTab={setActiveTab} />
+        <BottomTabBar activeTab={activeTab} onSelectTab={selectTab} />
       )}
 
       {!onboardingDone && (

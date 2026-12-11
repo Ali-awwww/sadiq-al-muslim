@@ -8,22 +8,58 @@ export const ALFURQAN_SVG_PAGE_BASE = 'https://alfurqan.online/api/v1/quran-text
 const FETCH_TIMEOUT_MS = 30000;
 
 /**
- * fetch بمهلة 30 ثانية (نمط updateCheck.ts) — يرمي خطأ عند انتهاء المهلة
- * بدل التعليق إلى الأبد على الاتصالات البطيئة.
+ * fetch بمهلة 30 ثانية تشمل قراءة الجسم (الجولة ٣، 3-6؛ نظير
+ * api.ts — لا استيراد منه تجنباً لدورة api↔cache): المؤقّت لا
+ * يُمسح عند وصول الترويسات بل عند انتهاء قراءة الجسم، فجسم
+ * SVG متجمد يُلغى بالمهلة بدل تعليق التحميل بلا نهاية.
  */
-async function fetchWithTimeout(url: string): Promise<Response> {
+async function fetchWithTimeout(
+  url: string,
+  timeoutMs: number = FETCH_TIMEOUT_MS
+): Promise<Response> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const timeoutError = () =>
+    new Error(`انتهت مهلة الاتصال بالخادم (${Math.round(timeoutMs / 1000)} ثانية)`);
+
+  let response: Response;
   try {
-    return await fetch(url, { signal: controller.signal });
+    response = await fetch(url, { signal: controller.signal });
   } catch (err) {
-    if ((err as Error)?.name === 'AbortError') {
-      throw new Error('انتهت مهلة الاتصال بالخادم (30 ثانية)');
-    }
+    clearTimeout(timeoutId);
+    if (timedOut && (err as Error)?.name === 'AbortError') throw timeoutError();
     throw err;
-  } finally {
+  }
+
+  const bodyMethods = ['json', 'text', 'blob', 'arrayBuffer', 'formData'] as const;
+  for (const method of bodyMethods) {
+    const original = response[method];
+    if (typeof original !== 'function') continue;
+    try {
+      (response as unknown as Record<string, unknown>)[method] = async () => {
+        try {
+          return await original.call(response);
+        } catch (err) {
+          if (timedOut && (err as Error)?.name === 'AbortError') {
+            throw timeoutError();
+          }
+          throw err;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      };
+    } catch {
+      // ردّ غير قابل للتعديل — المؤقّت يبقى حياً حتى مهلته.
+    }
+  }
+  if (!response.body && typeof response.text !== 'function') {
     clearTimeout(timeoutId);
   }
+  return response;
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -32,7 +68,28 @@ function openDB(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise((resolve) => {
+  // (الجولة ٣، 3-17) لا وعد محفوظ للأبد: عند الفشل/الحظر/الإغلاق
+  // يُنسى الوعد فتُعاد المحاولة في الطلب التالي، بدل تعليق كل
+  // جلب معتمد على الكاش أو إرجاع null دائماً بعد عطل عابر.
+  // let لا const: settle قد يُستدعى متزامناً من catch أدناه قبل
+  // اكتمال الإسناد، فلا يقع في منطقة TDZ.
+  let promise: Promise<IDBDatabase | null>;
+  promise = new Promise<IDBDatabase | null>((resolve) => {
+    let settled = false;
+    const forget = () => {
+      if (dbPromise === promise) dbPromise = null;
+    };
+    const settle = (db: IDBDatabase | null) => {
+      if (settled) {
+        // نجاح متأخر بعد حظر/فشل حُسم بـnull: أغلق الاتصال حتى
+        // لا يحجز ترقية قاعدة من تبويب آخر.
+        db?.close();
+        return;
+      }
+      settled = true;
+      if (!db) forget();
+      resolve(db);
+    };
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
@@ -41,12 +98,24 @@ function openDB(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => forget();
+        db.onversionchange = () => {
+          db.close();
+          forget();
+        };
+        settle(db);
+      };
+      req.onerror = () => settle(null);
+      // محظور باتصال مفتوح من تبويب/نسخة أخرى: لا نعلّق للأبد —
+      // نرجع null الآن (fallback) وننسى الوعد لمحاولة لاحقة.
+      req.onblocked = () => settle(null);
     } catch {
-      resolve(null);
+      settle(null);
     }
   });
+  dbPromise = promise;
   return dbPromise;
 }
 
@@ -68,6 +137,8 @@ export async function idbGet<T>(key: string): Promise<T | null> {
       const req = store.get(key);
       req.onsuccess = () => resolve((req.result as T) ?? null);
       req.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+      tx.onerror = () => resolve(null);
     } catch {
       resolve(null);
     }
@@ -92,6 +163,9 @@ export async function idbSet<T>(key: string, value: T): Promise<void> {
       store.put(value, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      // (3-17) إجهاض المعاملة (امتلاء/إغلاق) بلا onabort كان
+      // يترك الوعد معلّقاً بلا حسم.
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -124,24 +198,44 @@ export async function getCacheStats(): Promise<{
         const req = tx.objectStore(STORE_NAME).count();
         req.onsuccess = () => resolve(req.result || 0);
         req.onerror = () => resolve(0);
+        tx.onabort = () => resolve(0);
       } catch {
         resolve(0);
       }
     });
   }
 
-  if (typeof caches !== 'undefined') {
-    try {
-      const audioCache = await caches.open(AUDIO_CACHE_NAME);
-      const audioKeys = await audioCache.keys();
-      audioEntries = audioKeys.length;
-
-      const svgCache = await caches.open(MUSHAF_SVG_CACHE_NAME);
-      const svgKeys = await svgCache.keys();
-      mushafPageEntries = svgKeys.length;
-    } catch {
-      // ignore
+  // (الجولة ٣، 2-4) بيانات fallback في localStorage (بيئة بلا
+  // IndexedDB) بيانات محفوظة فعلاً — تُعدّ، وإلا عُرض صفر رغم
+  // محفوظ فعلي.
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('idb_fb_')) dataEntries += 1;
     }
+  } catch {
+    // ignore
+  }
+
+  if (typeof caches !== 'undefined') {
+    // (2-4) caches.has قبل open: الإحصاء لا يعيد إنشاء كاشين
+    // فارغين بعد كل مسح، وكاش SVG القديم v1 يُعدّ أيضاً لأنه
+    // محفوظ فعلي (ويُمسح في clearAllCaches).
+    const countEntries = async (name: string): Promise<number> => {
+      try {
+        if (typeof caches.has === 'function' && !(await caches.has(name))) {
+          return 0;
+        }
+        const cache = await caches.open(name);
+        return (await cache.keys()).length;
+      } catch {
+        return 0;
+      }
+    };
+    audioEntries = await countEntries(AUDIO_CACHE_NAME);
+    mushafPageEntries =
+      (await countEntries(MUSHAF_SVG_CACHE_NAME)) +
+      (await countEntries('sadiq-mushaf-svg-v1'));
   }
 
   return {
@@ -828,6 +922,19 @@ export function normalizeMushafSvgViewBox(svgText: string): string {
   }
 }
 
+/**
+ * اكتمال معقول لصورة SVG (الجولة ٣، 3-5): وجود وسم الفتح
+ * والإغلاق معاً — صورة مقطوعة تحوي `<svg` فقط كانت تُخدم من
+ * الكاش للأبد صفحةً فارغة صامتة بلا إعادة جلب.
+ */
+function isCompleteSvg(text: unknown): text is string {
+  return (
+    typeof text === 'string' &&
+    text.includes('<svg') &&
+    text.includes('</svg>')
+  );
+}
+
 export async function fetchAndCacheMushafSvg(
   page: number
 ): Promise<{ objectUrl: string; fromCache: boolean }> {
@@ -842,12 +949,14 @@ export async function fetchAndCacheMushafSvg(
       const match = await cache.match(url);
       if (match) {
         const cachedText = await match.text();
-        if (cachedText.includes('<svg')) {
+        if (isCompleteSvg(cachedText)) {
           const normalizedBlob = new Blob([normalizeMushafSvgViewBox(cachedText)], {
             type: 'image/svg+xml',
           });
           return { objectUrl: URL.createObjectURL(normalizedBlob), fromCache: true };
         }
+        // إدخال ناقص/مقطوع: احذفه وأعد الجلب بدل خدمته للأبد.
+        await cache.delete(url).catch(() => false);
       }
     } catch {
       // fall through
@@ -856,7 +965,7 @@ export async function fetchAndCacheMushafSvg(
 
   // 2. Check IndexedDB fallback
   const idbCachedText = await idbGet<string>(idbKey);
-  if (idbCachedText && idbCachedText.includes('<svg')) {
+  if (isCompleteSvg(idbCachedText)) {
     const blob = new Blob([normalizeMushafSvgViewBox(idbCachedText)], {
       type: 'image/svg+xml',
     });
@@ -869,7 +978,7 @@ export async function fetchAndCacheMushafSvg(
     throw new Error(`تعذر تحميل صفحة المصحف (${res.status})`);
   }
   const svgText = await res.text();
-  if (!svgText.includes('<svg')) {
+  if (!isCompleteSvg(svgText)) {
     throw new Error('استجابة غير صالحة لصفحة المصحف');
   }
 
@@ -906,16 +1015,17 @@ export async function preloadMushafSvg(page: number): Promise<void> {
     if (typeof caches !== 'undefined') {
       const cache = await caches.open(MUSHAF_SVG_CACHE_NAME);
       const existing = await cache.match(url);
-      if (existing) return;
+      // موجود لكن مقطوع (3-5): لا يُعدّ محفوظاً — أكمل للجلب.
+      if (existing && isCompleteSvg(await existing.text())) return;
     } else {
       const existingIdb = await idbGet<string>(idbKey);
-      if (existingIdb) return;
+      if (isCompleteSvg(existingIdb)) return;
     }
 
     const res = await fetchWithTimeout(url);
     if (!res.ok) return;
     const svgText = await res.text();
-    if (!svgText.includes('<svg')) return;
+    if (!isCompleteSvg(svgText)) return;
 
     const normalizedSvg = normalizeMushafSvgViewBox(svgText);
     const svgBlob = new Blob([normalizedSvg], { type: 'image/svg+xml' });
@@ -941,7 +1051,9 @@ export async function isAudioUrlCached(url: string): Promise<boolean> {
   try {
     const cache = await caches.open(AUDIO_CACHE_NAME);
     const match = await cache.match(url);
-    return Boolean(match);
+    // (الجولة ٣، 3-2) رد opaque محفوظ لا يُشغَّل دون اتصال
+    // (getCachedAudioObjectUrl يرجع null له) فلا يُعدّ محفوظاً.
+    return Boolean(match) && match?.type !== 'opaque';
   } catch {
     return false;
   }
@@ -972,71 +1084,173 @@ export async function getCachedAudioObjectUrl(url: string): Promise<string | nul
     const match = await cache.match(url);
     if (!match || match.type === 'opaque') return null;
     const blob = await match.blob();
+    if (blob.size === 0) return null;
     return URL.createObjectURL(blob);
   } catch {
     return null;
   }
 }
 
+/** مهلة تجمّد تنزيل الصوت: ٦٠ ثانية بلا أي تقدم (لا مهلة كلية —
+ * سورة طويلة على اتصال بطيء قد تستغرق أكثر بكثير وهي تتقدم). */
+const AUDIO_STALL_TIMEOUT_MS = 60000;
+
+/**
+ * يحفظ صوت سورة للاستماع دون اتصال و/أو ينزّله ملفاً.
+ * (الجولة ٣، 3-1/3-2/3-6) كان يبتلع كل خطأ غير الإلغاء فيُعرض
+ * تنزيل ألبوم فاشل مكتملاً، وكان الرد opaque (حجب CORS) يُحفظ
+ * ويُعدّ «محفوظاً» وهو لا يُشغَّل دون اتصال، ولم تكن مهلة أصلاً.
+ * الآن: opaque لا يُحفظ ولا يُعدّ cached؛ وإن لم ينجح لا حفظ ولا
+ * تنزيل يُرمى خطأ عربي واضح؛ ومهلة تجمّد (٦٠ ثانية بلا تقدم في
+ * الترويسات أو الجسم) مع احترام إشارة الإلغاء الخارجية.
+ */
 export async function cacheAndDownloadAudio(
   url: string,
   filename: string,
   triggerBrowserDownload: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { timeoutMs?: number }
 ): Promise<{ cached: boolean; downloaded: boolean }> {
-  let cached = false;
-  let downloaded = false;
+  const timeoutMs = options?.timeoutMs ?? AUDIO_STALL_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  const armStallTimer = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  };
+  const disarmStallTimer = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = undefined;
+  };
+  const onExternalAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const cleanup = () => {
+    disarmStallTimer();
+    signal?.removeEventListener('abort', onExternalAbort);
+  };
+  const timeoutError = () =>
+    new Error(
+      `انتهت مهلة تنزيل الصوت (${Math.round(timeoutMs / 1000)} ثانية دون تقدم) — تحقق من الاتصال وحاول مجدداً`
+    );
+  const throwIfAbortedOrTimedOut = (err: unknown): void => {
+    if (signal?.aborted) throw signal.reason ?? err;
+    if (timedOut) throw timeoutError();
+  };
+
+  const triggerAnchorDownload = (href: string, revokeAfter = false) => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (revokeAfter) setTimeout(() => URL.revokeObjectURL(href), 5000);
+  };
+
+  // خادم يصل لكنه يحجب CORS: الصوت لا يُحفظ للتشغيل دون اتصال
+  // (opaque)، لكن تنزيل الملف عبر المتصفح ممكن عند الطلب.
+  const corsBlockedResult = (): { cached: boolean; downloaded: boolean } => {
+    if (triggerBrowserDownload) {
+      triggerAnchorDownload(url);
+      return { cached: false, downloaded: true };
+    }
+    throw new Error(
+      'تعذّر حفظ السورة للاستماع دون اتصال — خادم القارئ لا يسمح بحفظ الصوت داخل التطبيق'
+    );
+  };
 
   try {
-    const res = await fetch(url, { signal });
+    armStallTimer();
+    const res = await fetch(url, { signal: controller.signal });
+    if (res.type === 'opaque') {
+      disarmStallTimer();
+      return corsBlockedResult();
+    }
     if (!res.ok) {
+      disarmStallTimer();
       throw new Error(`تعذّر تنزيل الصوت (رمز الاستجابة ${res.status})`);
     }
-    const clone = res.clone();
-    if (typeof caches !== 'undefined') {
-      const cache = await caches.open(AUDIO_CACHE_NAME);
-      await cache.put(url, clone);
-      cached = true;
+
+    // قراءة الجسم مع إعادة ضبط مهلة التجمّد عند كل جزء يصل.
+    let blob: Blob;
+    const reader =
+      typeof res.body?.getReader === 'function' ? res.body.getReader() : null;
+    if (reader) {
+      const chunks: BlobPart[] = [];
+      for (;;) {
+        armStallTimer();
+        const { done, value } = await reader.read();
+        disarmStallTimer();
+        if (done) break;
+        if (value) chunks.push(value as BlobPart);
+      }
+      blob = new Blob(chunks, {
+        type: res.headers?.get?.('content-type') || 'audio/mpeg',
+      });
+    } else {
+      armStallTimer();
+      blob = await res.blob();
+      disarmStallTimer();
+    }
+    if (blob.size === 0) {
+      throw new Error('تعذّر تنزيل الصوت — وصل ملف فارغ من الخادم');
     }
 
-    if (triggerBrowserDownload) {
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
-      downloaded = true;
-    }
-    return { cached, downloaded };
-  } catch (err: any) {
-    if (err?.name === 'AbortError') {
-      throw err;
-    }
-    // Fallback if server blocks CORS for fetch: cache opaque response if possible & trigger anchor download
+    let cached = false;
+    let downloaded = false;
     if (typeof caches !== 'undefined') {
       try {
-        const opaqueRes = await fetch(url, { mode: 'no-cors', signal });
         const cache = await caches.open(AUDIO_CACHE_NAME);
-        await cache.put(url, opaqueRes);
+        await cache.put(
+          url,
+          new Response(blob, {
+            status: 200,
+            headers: { 'Content-Type': blob.type || 'audio/mpeg' },
+          })
+        );
         cached = true;
-      } catch (innerErr: any) {
-        if (innerErr?.name === 'AbortError') throw innerErr;
+      } catch (err) {
+        throwIfAbortedOrTimedOut(err);
+        // فشل الحفظ وحده (امتلاء مثلاً) لا يُفشل تنزيلاً ناجحاً.
       }
     }
     if (triggerBrowserDownload) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      triggerAnchorDownload(URL.createObjectURL(blob), true);
       downloaded = true;
     }
+    if (!cached && !downloaded) {
+      throw new Error(
+        'تعذّر حفظ السورة للاستماع دون اتصال — التخزين المؤقت غير متاح أو ممتلئ'
+      );
+    }
     return { cached, downloaded };
+  } catch (err) {
+    throwIfAbortedOrTimedOut(err);
+    // أخطاء عربية صريحة أعلاه (HTTP/فارغ/تخزين) لا fallback لها.
+    if (err instanceof Error && /[\u0600-\u06FF]/.test(err.message)) throw err;
+
+    // فشل شبكة/CORS: فحص وصول no-cors يميّز حجب CORS (الخادم
+    // يصل — تنزيل ملف ممكن، حفظ دون اتصال لا) من انقطاع فعلي.
+    try {
+      armStallTimer();
+      await fetch(url, { mode: 'no-cors', signal: controller.signal });
+      disarmStallTimer();
+    } catch (probeErr) {
+      throwIfAbortedOrTimedOut(probeErr);
+      throw new Error(
+        'تعذّر تنزيل الصوت — تحقق من الاتصال بالإنترنت وحاول مجدداً'
+      );
+    }
+    return corsBlockedResult();
+  } finally {
+    cleanup();
   }
 }

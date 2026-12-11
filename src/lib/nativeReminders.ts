@@ -125,6 +125,68 @@ export function isValidTimeHHMM(time: string): boolean {
   return /^([01]\d|2[0-3]):([0-5]\d)$/.test(time.trim());
 }
 
+/**
+ * تسلسل داخلي ضد التبديل السريع (الجولة ٣، 3-9): كل عمليات
+ * الجدولة/الإلغاء تمر في طابور واحد بالترتيب الذي طُلبت به، فلا
+ * يتجاوز إلغاءٌ جدولةً سابقة ولا تصل جدولة قديمة بعد أحدث منها
+ * فتُحيي وقتاً غيّره المستخدم. لا يُستدعى الطابور متداخلاً أبداً
+ * (الداخليات لا تنادي العموميات).
+ */
+let reminderQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueReminderOp<T>(op: () => Promise<T>): Promise<T> {
+  const run = reminderQueue.then(op, op);
+  reminderQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/**
+ * جدولة يومية بمعرّف ثابت دون إلغاء القديم أولاً (3-9): الإذن
+ * يُطلب والجدولة تتم بنفس المعرّف — إضافة LocalNotifications
+ * تستبدل المجدول ذا المعرّف نفسه — فلا يبقى المستخدم بلا تذكير
+ * إن رُفض الإذن أو فشلت الجدولة، ويبقى القديم عاملاً بصدق مع
+ * إرجاع false لتعرض الواجهة التحذير. الإلغاء الصريح وحده يمسّ
+ * المجدول، ولا يحدث إلا عند التعطيل.
+ */
+async function syncDailyReminder(
+  id: number,
+  enabled: boolean,
+  time: string
+): Promise<boolean> {
+  const ln = getLN();
+  if (!ln) return false;
+  try {
+    if (!enabled) {
+      await ln.cancel({ notifications: [{ id }] });
+      return true;
+    }
+    if (!isValidTimeHHMM(time)) return false;
+    const [hour, minute] = time.split(':').map((v) => Number(v) || 0);
+    const permission = await ln.requestPermissions();
+    if (permission.display !== 'granted') return false;
+    await ln.schedule({
+      notifications: [
+        {
+          id,
+          ...wirdReminderText(lastReadPageFromStorage()),
+          schedule: {
+            on: { hour, minute },
+            every: 'day',
+            allowWhileIdle: true,
+          },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    // تجاهل أخطاء الإشعارات — والمجدول القديم لم يُمسّ.
+    return false;
+  }
+}
+
 export async function syncWirdReminderFromStorage(): Promise<void> {
   if (!getLN()) return;
   try {
@@ -146,64 +208,39 @@ export async function syncWirdReminderFromStorage(): Promise<void> {
 /**
  * يجدول التذكير اليومي أو يلغيه حسب `enabled`.
  * يرجع true عند نجاح الجدولة/الإلغاء، و false عند رفض الإذن
- * أو غياب الإضافة الأصلية أو أي فشل آخر.
+ * أو غياب الإضافة الأصلية أو أي فشل آخر — وعند الفشل يبقى
+ * المجدول السابق كما هو (3-9).
  */
-export async function syncWirdReminder(enabled: boolean, time: string): Promise<boolean> {
-  const ln = getLN();
-  if (!ln) return false;
-  try {
-    const pending = await ln.getPending();
-    if (pending.notifications.some((n: { id: number }) => n.id === NOTIFICATION_ID)) {
-      await ln.cancel({ notifications: [{ id: NOTIFICATION_ID }] });
-    }
-    if (!enabled) return true;
-    const [hour, minute] = time.split(':').map((v) => Number(v) || 0);
-    const permission = await ln.requestPermissions();
-    if (permission.display !== 'granted') return false;
-    await ln.schedule({
-      notifications: [
-        {
-          id: NOTIFICATION_ID,
-          ...wirdReminderText(lastReadPageFromStorage()),
-          schedule: {
-            on: { hour, minute },
-            every: 'day',
-            allowWhileIdle: true,
-          },
-        },
-      ],
-    });
-    return true;
-  } catch {
-    // تجاهل أخطاء الإشعارات
-    return false;
-  }
+export function syncWirdReminder(enabled: boolean, time: string): Promise<boolean> {
+  return enqueueReminderOp(() => syncDailyReminder(NOTIFICATION_ID, enabled, time));
 }
 
 /** إشعار تجريبي فوري (بعد ثانيتين) للتحقق من أن الإشعارات تعمل على الجهاز. */
-export async function sendTestWirdNotification(): Promise<boolean> {
-  const ln = getLN();
-  if (!ln) return false;
-  try {
-    const permission = await ln.requestPermissions();
-    if (permission.display !== 'granted') return false;
-    await ln.schedule({
-      notifications: [
-        {
-          id: TEST_NOTIFICATION_ID,
-          title: 'صديق المسلم — وردك اليومي',
-          body: 'هذا إشعار تجريبي لتذكير الورد اليومي.',
-          schedule: {
-            at: new Date(Date.now() + 2000),
-            allowWhileIdle: true,
+export function sendTestWirdNotification(): Promise<boolean> {
+  return enqueueReminderOp(async () => {
+    const ln = getLN();
+    if (!ln) return false;
+    try {
+      const permission = await ln.requestPermissions();
+      if (permission.display !== 'granted') return false;
+      await ln.schedule({
+        notifications: [
+          {
+            id: TEST_NOTIFICATION_ID,
+            title: 'صديق المسلم — وردك اليومي',
+            body: 'هذا إشعار تجريبي لتذكير الورد اليومي.',
+            schedule: {
+              at: new Date(Date.now() + 2000),
+              allowWhileIdle: true,
+            },
           },
-        },
-      ],
-    });
-    return true;
-  } catch {
-    return false;
-  }
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -211,105 +248,80 @@ export async function sendTestWirdNotification(): Promise<boolean> {
  * إشعار مستقل (3) وحقلي إعدادات مستقلين. يُجدوَل يومياً متكرراً
  * أو يُلغى حسب `enabled`.
  */
-export async function syncSecondReminder(
+export function syncSecondReminder(
   enabled: boolean,
   time: string
 ): Promise<boolean> {
-  const ln = getLN();
-  if (!ln) return false;
-  try {
-    const pending = await ln.getPending();
-    if (
-      pending.notifications.some(
-        (n: { id: number }) => n.id === SECOND_REMINDER_NOTIFICATION_ID
-      )
-    ) {
-      await ln.cancel({
-        notifications: [{ id: SECOND_REMINDER_NOTIFICATION_ID }],
-      });
-    }
-    if (!enabled) return true;
-    const [hour, minute] = time.split(':').map((v) => Number(v) || 0);
-    const permission = await ln.requestPermissions();
-    if (permission.display !== 'granted') return false;
-    await ln.schedule({
-      notifications: [
-        {
-          id: SECOND_REMINDER_NOTIFICATION_ID,
-          ...wirdReminderText(lastReadPageFromStorage()),
-          schedule: {
-            on: { hour, minute },
-            every: 'day',
-            allowWhileIdle: true,
-          },
-        },
-      ],
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  return enqueueReminderOp(() =>
+    syncDailyReminder(SECOND_REMINDER_NOTIFICATION_ID, enabled, time)
+  );
 }
 
 /**
  * تذكير الفوات المسائي «لم تقرأ وردك بعد» (181): يُجدوَل مرة واحدة
  * لهذا اليوم فقط عند فتح التطبيق (أو عند التذكير الصباحي)
- * إن لم تُقرأ أي صفحة اليوم بعد. إن مرّ وقت اليوم أصلاً، أو
- * قُرئ الورد، لا يُجدوَل شيء.
+ * إن لم تُقرأ أي صفحة اليوم بعد.
+ *
+ * الجولة ٣ (3-9): إن قُرئ الورد أو مرّ وقت اليوم (ومنها تغيير
+ * الوقت إلى وقت مضى) يُلغى أي مجدول سابق بصدق بدل بقائه ليصل في
+ * الوقت القديم، والإرجاع يعكس نجاح الإلغاء فعلاً. وعند الجدولة
+ * لا يُلغى القديم قبل نجاح الجديد (نفس المعرّف يستبدله).
  *
  * حدّ أصيل موثّق: إن لم يُفتح التطبيق إطلاقاً في ذلك اليوم، لا
  * يُجدوَل التذكير أصلاً — لا آلية داخل التطبيق تستطيع تقييم
  * الشرط دون تشغيله.
  */
-export async function scheduleEveningNudge(
+export function scheduleEveningNudge(
   time: string,
   pagesReadToday: number,
   now: Date = new Date()
 ): Promise<boolean> {
-  const ln = getLN();
-  if (!ln) return false;
-  if (!shouldScheduleEveningNudge(pagesReadToday)) return true;
-  const at = eveningNudgeDateForToday(time, now);
-  if (!at) return true;
-  try {
-    const pending = await ln.getPending();
-    if (
-      pending.notifications.some(
-        (n: { id: number }) => n.id === EVENING_NUDGE_NOTIFICATION_ID
-      )
-    ) {
-      await ln.cancel({
-        notifications: [{ id: EVENING_NUDGE_NOTIFICATION_ID }],
+  return enqueueReminderOp(async () => {
+    const ln = getLN();
+    if (!ln) return false;
+    const at = shouldScheduleEveningNudge(pagesReadToday)
+      ? eveningNudgeDateForToday(time, now)
+      : null;
+    try {
+      if (!at) {
+        // لا تذكير اليوم: ألغِ المجدول القديم إن وُجد (وقت مضى/
+        // ورد مقروء) حتى لا يصل في وقت لم يعد مختاراً.
+        await ln.cancel({
+          notifications: [{ id: EVENING_NUDGE_NOTIFICATION_ID }],
+        });
+        return true;
+      }
+      const permission = await ln.requestPermissions();
+      if (permission.display !== 'granted') return false;
+      await ln.schedule({
+        notifications: [
+          {
+            id: EVENING_NUDGE_NOTIFICATION_ID,
+            title: 'صديق المسلم — لم تقرأ وردك بعد',
+            body: 'لم تُكمل وردك اليوم بعد — صفحة واحدة تكفي لتبدأ.',
+            schedule: { at, allowWhileIdle: true },
+          },
+        ],
       });
+      return true;
+    } catch {
+      return false;
     }
-    const permission = await ln.requestPermissions();
-    if (permission.display !== 'granted') return false;
-    await ln.schedule({
-      notifications: [
-        {
-          id: EVENING_NUDGE_NOTIFICATION_ID,
-          title: 'صديق المسلم — لم تقرأ وردك بعد',
-          body: 'لم تُكمل وردك اليوم بعد — صفحة واحدة تكفي لتبدأ.',
-          schedule: { at, allowWhileIdle: true },
-        },
-      ],
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  });
 }
 
 /** يلغي تذكير الفوات المسائي — يُستدعى فور إتمام أي صفحة اليوم. */
-export async function cancelEveningNudge(): Promise<boolean> {
-  const ln = getLN();
-  if (!ln) return false;
-  try {
-    await ln.cancel({
-      notifications: [{ id: EVENING_NUDGE_NOTIFICATION_ID }],
-    });
-    return true;
-  } catch {
-    return false;
-  }
+export function cancelEveningNudge(): Promise<boolean> {
+  return enqueueReminderOp(async () => {
+    const ln = getLN();
+    if (!ln) return false;
+    try {
+      await ln.cancel({
+        notifications: [{ id: EVENING_NUDGE_NOTIFICATION_ID }],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }

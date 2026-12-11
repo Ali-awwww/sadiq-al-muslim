@@ -238,6 +238,41 @@ describe('187 - backup export/import', () => {
     expect(() => parseBackupJson(withPages(604))).not.toThrow();
   });
 
+  it('(round3 3-16) storage-full mid-import rolls back fully and throws Arabic', () => {
+    const map = new Map<string, string>([
+      ['sadiq_settings_v1', SETTINGS],
+      ['sadiq_khatma_v1', KHATMA],
+    ]);
+    let writes = 0;
+    const storage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        writes += 1;
+        // الكتابة الثانية (الاستيراد) تفشل امتلاءً؛ كتابات
+        // التراجع بعدها تنجح.
+        if (writes === 2) throw new Error('QuotaExceededError');
+        map.set(k, v);
+      },
+    };
+    expect(() =>
+      writeBackupDataToStorage(
+        {
+          sadiq_settings_v1: { theme: 'light', fontSize: 20 },
+          sadiq_khatma_v1: { completedPages: [9] },
+          sadiq_bookmarks_v1: [{ page: 3 }],
+        },
+        storage
+      )
+    ).toThrow(/امتلأت مساحة التخزين/);
+    // لا بيانات مخلوطة: القديم كما كان، والجديد غير موجود
+    expect(map.get('sadiq_settings_v1')).toBe(SETTINGS);
+    expect(map.get('sadiq_khatma_v1')).toBe(KHATMA);
+    expect(map.has('sadiq_bookmarks_v1')).toBe(false);
+  });
+
   it('shareBackupFile returns unsupported when file sharing is unsupported (never <a download>)', async () => {
     vi.stubGlobal('navigator', { canShare: undefined });
     expect(await shareBackupFile('{}')).toBe('unsupported');

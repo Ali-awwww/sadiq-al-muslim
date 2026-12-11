@@ -33,7 +33,59 @@ import {
   setMediaSessionPlaybackState,
   updateMediaSessionPosition,
 } from '../lib/mediaSession';
+import { notifyStorageSaveFailed } from '../hooks/useLocalStorage';
 import type { Ayah, Moshaf, Reciter } from '../types/quran';
+
+/**
+ * كتابة مباشرة في localStorage (الجولة ٣، 2-1): فشلها لا يُبتلع
+ * بصمت بعد الآن — يُطلق تنبيه فشل الحفظ نفسه الذي يستخدمه خطاف
+ * useLocalStorage (مكبوح مرة كل ٣٠ ثانية، ويعرضه App مرة بالجلسة).
+ */
+function writeLocalStorage(write: () => void): void {
+  try {
+    write();
+  } catch {
+    notifyStorageSaveFailed();
+  }
+}
+
+/** مهلة وعد play() المعلّق (3-7): شبكة مجمّدة قد تتركه بلا حسم. */
+const PLAY_TIMEOUT_MS = 15_000;
+
+/**
+ * play() بمهلة معقولة (3-7): إن لم يُحسم الوعد خلال ١٥ ثانية
+ * يُرفض بـ TimeoutError لتعرض الواجهة خطأً وإعادة محاولة بدل
+ * «يُشغَّل» صامت للأبد. لا يوقف العنصر — إن بدأ التشغيل متأخراً
+ * يمسح حدث play الخطأ ويكمل طبيعياً.
+ */
+function playWithTimeout(audio: HTMLAudioElement): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error('play() timed out');
+      err.name = 'TimeoutError';
+      reject(err);
+    }, PLAY_TIMEOUT_MS);
+    Promise.resolve(audio.play()).then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  });
+}
+
+/**
+ * AbortError من play() (3-19): ينتج عن إيقاف/تبديل لاحق بفعل
+ * المستخدم نفسه (pause أو src جديد يجهض الوعد المعلّق) — ليس
+ * خطأً يُعرض، فالفعل اللاحق هو ما أراده المستخدم أصلاً.
+ */
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
 
 export interface AudioTrack {
   id: string;
@@ -69,6 +121,12 @@ export interface AudioContextValue {
   queueIndex: number;
   isPlaying: boolean;
   isLoading: boolean;
+  /**
+   * توقف البث أثناء التشغيل (3-7): waiting/stalled من عنصر الصوت
+   * بينما يُفترض أنه يُشغَّل — يعرض المشغّل «توقف البث مؤقتاً»
+   * بدل صمت بواجهة «يُشغَّل». يُمسح عند playing/canplay/إيقاف.
+   */
+  isStalled: boolean;
   error: string | null;
   /** إرشاد لا خطأ (مثل «اضغط تشغيل لبدء الصوت» عند منع التشغيل
    *  التلقائي) — يُعرض بنمط عادي ويبقى زر التشغيل ظاهراً. */
@@ -161,6 +219,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const [queueIndex, setQueueIndex] = useState<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isStalled, setIsStalled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [playbackHint, setPlaybackHint] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
@@ -181,12 +240,17 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
   // مؤقت النوم: لحظة الانتهاء محفوظة في localStorage فتبقى بعد إعادة الفتح.
   const sleepEndsAtRef = useRef<number | null>(null);
+  // مؤقت النوم أثناء الإيقاف المؤقت (164): لحظة بدء التوقف. الجولة ٣
+  // (3-14): المؤقت المستعاد عند الفتح يبدأ «متوقفاً» من لحظة الفتح،
+  // فلا يعدّ زمن ما قبل أول تشغيل فعلي.
+  const sleepPausedAtRef = useRef<number | null>(null);
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(() => {
     try {
       const raw = localStorage.getItem(SLEEP_TIMER_KEY);
       const endsAt = raw === null ? null : Number(raw);
       if (endsAt !== null && Number.isFinite(endsAt) && endsAt > Date.now()) {
         sleepEndsAtRef.current = endsAt;
+        sleepPausedAtRef.current = Date.now();
         return endsAt;
       }
       return null;
@@ -212,9 +276,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
   });
-  // مؤقت النوم أثناء الإيقاف المؤقت (164): لحظة بدء التوقف.
-  const sleepPausedAtRef = useRef<number | null>(null);
-
   // تكرار القائمة كلها (176): محفوظ بين الجلسات.
   const repeatQueueRef = useRef<boolean>(false);
   const [repeatQueue, setRepeatQueueState] = useState<boolean>(() => {
@@ -230,6 +291,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   // تكرار الاستماع: الإعدادات + عدد مرات التشغيل المكتملة.
   const repeatRef = useRef<{ settings: RepeatSettings; playsDone: number } | null>(null);
   const gapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // تسلسل فاصل التكرار (3-19): إلغاء الفاصل يبطل استئنافه المعلّق.
+  const gapSeqRef = useRef(0);
   const [repeatSettings, setRepeatSettings] = useState<RepeatSettings | null>(null);
   const [repeatPlaysDone, setRepeatPlaysDone] = useState(0);
 
@@ -256,6 +319,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearGapTimer = useCallback(() => {
+    gapSeqRef.current += 1;
     if (gapTimerRef.current) {
       clearTimeout(gapTimerRef.current);
       gapTimerRef.current = null;
@@ -272,37 +336,37 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const setPlaybackSpeed = useCallback((speed: number) => {
     const valid = parsePlaybackSpeed(speed);
     setPlaybackSpeedState(valid);
-    try {
+    writeLocalStorage(() => {
       localStorage.setItem(PLAYBACK_SPEED_KEY, String(valid));
-    } catch {
-      // التخزين غير متاح: تبقى السرعة للجلسة الحالية فقط.
-    }
+    });
   }, []);
 
   const setSleepTimer = useCallback((minutes: number | null) => {
     const endsAt = sleepTimerEndsAtFromMinutes(minutes);
     sleepEndsAtRef.current = endsAt;
+    // 3-14: ضُبط أثناء الإيقاف المؤقت (أو بلا تشغيل أصلاً) — لا
+    // يعدّ زمن التوقف؛ العدّ يبدأ عند التشغيل الفعلي، وعندها
+    // يُزاح موعد الانتهاء بمقدار التوقف (أثر isPlaying أدناه).
+    const audio = audioRef.current;
+    sleepPausedAtRef.current =
+      endsAt !== null && (!audio || audio.paused) ? Date.now() : null;
     setSleepTimerEndsAt(endsAt);
     setSleepRemainingMs(sleepTimerRemainingMs(endsAt));
-    try {
+    writeLocalStorage(() => {
       if (endsAt === null) {
         localStorage.removeItem(SLEEP_TIMER_KEY);
       } else {
         localStorage.setItem(SLEEP_TIMER_KEY, String(endsAt));
       }
-    } catch {
-      // التخزين غير متاح: يبقى المؤقت للجلسة الحالية فقط.
-    }
+    });
     // مؤقت الدقائق والإيقاف عند نهاية السورة وضعان متنافيان (175):
     // ضبط أحدهما يلغي الآخر.
     if (endsAt !== null) {
       sleepEndOfSurahRef.current = false;
       setSleepEndOfSurahState(false);
-      try {
+      writeLocalStorage(() => {
         localStorage.removeItem(SLEEP_MODE_KEY);
-      } catch {
-        // تجاهل.
-      }
+      });
     }
   }, []);
 
@@ -310,15 +374,13 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     (on: boolean) => {
       sleepEndOfSurahRef.current = on;
       setSleepEndOfSurahState(on);
-      try {
+      writeLocalStorage(() => {
         if (on) {
           localStorage.setItem(SLEEP_MODE_KEY, 'endOfSurah');
         } else {
           localStorage.removeItem(SLEEP_MODE_KEY);
         }
-      } catch {
-        // التخزين غير متاح: يبقى الوضع للجلسة الحالية فقط.
-      }
+      });
       // تفعيله يلغي مؤقت الدقائق النشط (وضعان متنافيان).
       if (on) setSleepTimer(null);
     },
@@ -328,11 +390,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const setRepeatQueue = useCallback((on: boolean) => {
     repeatQueueRef.current = on;
     setRepeatQueueState(on);
-    try {
+    writeLocalStorage(() => {
       localStorage.setItem('sadiq_repeat_queue_v1', on ? '1' : '0');
-    } catch {
-      // التخزين غير متاح: يبقى الخيار للجلسة الحالية فقط.
-    }
+    });
   }, []);
 
   /** يوقف التشغيل عند انتهاء مؤقت النوم (يُستدعى من المؤقت ومن timeupdate). */
@@ -340,7 +400,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const endsAt = sleepEndsAtRef.current;
     if (!isSleepTimerExpired(endsAt)) return false;
     const audio = audioRef.current;
-    if (audio && !audio.paused) audio.pause();
+    // 3-14: لا انقضاء أثناء الإيقاف المؤقت — الموعد يُزاح عند
+    // الاستئناف فيُحفَظ المتبقي بدل إيقاف التلاوة فور بدئها.
+    // وحارس sleepPausedAt يغطي لحظة الاستئناف نفسها: timeupdate
+    // قد يسبق أثر الإزاحة فيرى موعداً منقضياً ظاهرياً.
+    if (!audio || audio.paused || sleepPausedAtRef.current !== null) return false;
+    audio.pause();
     setSleepTimer(null);
     return true;
   }, [setSleepTimer]);
@@ -408,17 +473,25 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       audio.pause();
       audio.currentTime = bounds.startSec;
       setCurrentTime(bounds.startSec);
-      const resume = () => {
-        gapTimerRef.current = null;
-        audio.play().catch(() => {
-          // إن رفض المتصفح الاستئناف يبقى الصوت متوقفاً دون خطأ ظاهر.
-        });
-      };
       if (rep.settings.gapSeconds > 0) {
         clearGapTimer();
-        gapTimerRef.current = setTimeout(resume, rep.settings.gapSeconds * 1000);
+        // 3-19: الاستئناف صالح فقط إن لم يُلغَ الفاصل أثناءه —
+        // إيقاف/تشغيل صريح من المستخدم أو إلغاء التكرار يبطل
+        // التسلسل فلا يُلغى إيقافه الصريح باستئناف متأخر.
+        const gapSeq = gapSeqRef.current;
+        gapTimerRef.current = setTimeout(() => {
+          if (gapSeqRef.current !== gapSeq) return;
+          gapTimerRef.current = null;
+          if (!repeatRef.current) return;
+          playWithTimeout(audio).catch(() => {
+            // AbortError هنا بفعل إيقاف لاحق من المستخدم، وأي رفض
+            // آخر يبقي الصوت متوقفاً دون خطأ ظاهر.
+          });
+        }, rep.settings.gapSeconds * 1000);
       } else {
-        resume();
+        playWithTimeout(audio).catch(() => {
+          // إن رفض المتصفح الاستئناف يبقى الصوت متوقفاً دون خطأ ظاهر.
+        });
       }
       return true;
     },
@@ -558,6 +631,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       setError(null);
       setPlaybackHint(null);
       setIsLoading(true);
+      setIsStalled(false);
       setCurrentTime(0);
       setDuration(0);
       setActiveTrack(track);
@@ -598,7 +672,12 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const cachedBlobUrl = await getCachedAudioObjectUrl(track.url);
-        if (playbackTokenRef.current !== token) return;
+        if (playbackTokenRef.current !== token) {
+          // 3-13: مسار أحدث سبق هذا — الرابط المهمل يُحرَّر بدل
+          // تسربه حتى إغلاق الصفحة.
+          if (cachedBlobUrl) URL.revokeObjectURL(cachedBlobUrl);
+          return;
+        }
 
         if (cachedBlobUrl) {
           objectUrlRef.current = cachedBlobUrl;
@@ -607,14 +686,22 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
           audio.src = track.url;
         }
         audio.load();
-        await audio.play();
+        await playWithTimeout(audio);
       } catch (err) {
         if (playbackTokenRef.current !== token) return;
+        if (isAbortError(err)) {
+          // 3-19: إيقاف/تبديل لاحق من المستخدم أجهض الوعد —
+          // ليس خطأً ولا يُمسّ القفز المعلّق.
+          setIsLoading(false);
+          setIsStalled(false);
+          return;
+        }
         safeUnmute();
         pendingSeekRef.current = null;
         setPendingTargetAyah(null);
         setIsLoading(false);
         setIsPlaying(false);
+        setIsStalled(false);
         if (err instanceof Error && err.name === 'NotAllowedError') {
           setPlaybackHint('اضغط تشغيل لبدء الصوت');
         } else {
@@ -732,10 +819,13 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
           setError(null);
           setPlaybackHint(null);
           try {
-            await audio.play();
-          } catch {
-            safeUnmute();
-            setPlaybackHint('اضغط تشغيل لبدء الصوت');
+            await playWithTimeout(audio);
+          } catch (err) {
+            // 3-19: AbortError بفعل إيقاف لاحق — صامت.
+            if (!isAbortError(err)) {
+              safeUnmute();
+              setPlaybackHint('اضغط تشغيل لبدء الصوت');
+            }
           }
         }
         return;
@@ -803,16 +893,20 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const togglePlayPause = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || !activeTrack) return;
+    // 3-19: فعل صريح من المستخدم أثناء فاصل التكرار يلغي
+    // الاستئناف المجدول — لا يعود التشغيل رغم إيقافه.
+    clearGapTimer();
     if (audio.paused) {
       setError(null);
       setPlaybackHint(null);
-      audio.play().catch(() => {
-        setError('تعذر استئناف التشغيل');
+      playWithTimeout(audio).catch((err: unknown) => {
+        // AbortError: أوقف/بدّل المستخدم بعد الضغط — ليس خطأً.
+        if (!isAbortError(err)) setError('تعذر استئناف التشغيل');
       });
     } else {
       audio.pause();
     }
-  }, [activeTrack]);
+  }, [activeTrack, clearGapTimer]);
 
   const seek = useCallback(
     (time: number) => {
@@ -856,6 +950,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     setQueueIndex(-1);
     setIsPlaying(false);
     setIsLoading(false);
+    setIsStalled(false);
     setError(null);
     setPlaybackHint(null);
     setCurrentTime(0);
@@ -891,13 +986,29 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const onCanPlay = () => {
       tryApplyPendingSeek();
       setIsLoading(false);
+      setIsStalled(false);
     };
     const onPlay = () => {
       setIsPlaying(true);
       setIsLoading(false);
       setPlaybackHint(null);
+      // تشغيل بدأ فعلاً (ولو بعد مهلة play): لا خطأ قديم يبقى.
+      setError(null);
     };
-    const onPause = () => setIsPlaying(false);
+    const onPlaying = () => {
+      setIsPlaying(true);
+      setIsLoading(false);
+      setIsStalled(false);
+    };
+    // 3-7: توقف البث ظاهر — انقطاع الشبكة أثناء التلاوة لم يعد
+    // صمتاً بواجهة «يُشغَّل». أثناء الإيقاف المؤقت لا حالة توقف.
+    const onStalled = () => {
+      if (!audio.paused && activeTrackIdRef.current) setIsStalled(true);
+    };
+    const onPause = () => {
+      setIsPlaying(false);
+      setIsStalled(false);
+    };
     const onTimeUpdate = () => {
       if (!pendingSeekRef.current) {
         setCurrentTime(audio.currentTime);
@@ -913,6 +1024,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       setPendingTargetAyah(null);
       setIsLoading(false);
       setIsPlaying(false);
+      setIsStalled(false);
       setPlaybackHint(null);
       setError('تعذر تحميل التلاوة الصوتية من الخادم');
     };
@@ -921,6 +1033,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('canplay', onCanPlay);
     audio.addEventListener('play', onPlay);
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('waiting', onStalled);
+    audio.addEventListener('stalled', onStalled);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('error', onError);
@@ -933,11 +1048,25 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('canplay', onCanPlay);
       audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('waiting', onStalled);
+      audio.removeEventListener('stalled', onStalled);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('error', onError);
     };
   }, [checkSleepTimer, handleRepeatCheck, safeUnmute, tryApplyPendingSeek]);
+
+  // فك التركيب (3-13): إبطال رمز التشغيل حتى يحرّر أي جلب رابط
+  // كاش ما زال معلّقاً رابطه عند وصوله بدل تسربه، وتحرير الرابط
+  // الحالي. أثر منفصل بلا تبعيات — لا يعمل إلا عند فك التركيب.
+  useEffect(() => {
+    return () => {
+      playbackTokenRef.current += 1;
+      cleanupObjectUrl();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // تطبيق سرعة التشغيل على عنصر الصوت عند تغييرها (وأول مرة).
   useEffect(() => {
@@ -993,7 +1122,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (sleepTimerEndsAt === null) return;
     const id = setInterval(() => {
-      if (audioRef.current?.paused) return;
+      // 3-14: بلا عنصر صوت بعد أو أثناء الإيقاف لا عدّ ولا تحديث.
+      if (!audioRef.current || audioRef.current.paused) return;
       setSleepRemainingMs(sleepTimerRemainingMs(sleepEndsAtRef.current));
       checkSleepTimer();
     }, 1000);
@@ -1019,11 +1149,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         sleepEndsAtRef.current = shifted;
         setSleepTimerEndsAt(shifted);
         setSleepRemainingMs(sleepTimerRemainingMs(shifted));
-        try {
+        writeLocalStorage(() => {
           localStorage.setItem(SLEEP_TIMER_KEY, String(shifted));
-        } catch {
-          // تجاهل.
-        }
+        });
       }
     }
   }, [isPlaying]);
@@ -1033,6 +1161,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     const onEnded = () => {
+      setIsStalled(false);
       // النوم عند نهاية السورة يسبق التكرار: مع تكرار ∞ كان
       // handleRepeatCheck يعيد التشغيل دائمًا فيُهزَم النوم صامتًا.
       // decideOnEnded هو القرار نفسه الذي يفحصه الاختبار.
@@ -1150,6 +1279,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       queueIndex,
       isPlaying,
       isLoading,
+      isStalled,
       error,
       playbackHint,
       currentTime,
@@ -1189,6 +1319,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       queueIndex,
       isPlaying,
       isLoading,
+      isStalled,
       error,
       playbackHint,
       currentTime,

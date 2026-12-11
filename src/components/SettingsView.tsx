@@ -1,5 +1,6 @@
 import { Check, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { UpdateInstallButton } from './UpdateInstallButton';
 import {
   DEFAULT_AYAH_SAMPLE_FALLBACK,
@@ -60,6 +61,9 @@ export function SettingsView({
     unknown
   > | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const importDialogRef = useDialogFocus(pendingImport !== null, () =>
+    setPendingImport(null)
+  );
 
   const refreshStats = useCallback(async () => {
     const stats = await getCacheStats();
@@ -162,9 +166,21 @@ export function SettingsView({
     }
     setPendingImport(null);
     setBackupNotice('تم الاستيراد — يُعاد تحميل التطبيق الآن.');
-    void syncWirdReminderFromStorage().finally(() => {
+    // مهلة لمزامنة التذكير (3-16): وعد معلّق لا يعلّق إعادة
+    // التحميل للأبد — بعد ٥ ثوانٍ يُعاد التحميل على أي حال،
+    // ومرة واحدة فقط.
+    let reloaded = false;
+    const reloadOnce = () => {
+      if (reloaded) return;
+      reloaded = true;
       window.location.reload();
-    });
+    };
+    const syncTimeout = new Promise<void>((resolve) =>
+      setTimeout(resolve, 5000)
+    );
+    void Promise.race([syncWirdReminderFromStorage(), syncTimeout]).finally(
+      reloadOnce
+    );
   };
 
   return (
@@ -189,6 +205,7 @@ export function SettingsView({
             <button
               key={opt.id}
               type="button"
+              aria-pressed={settings.theme === opt.id}
               onClick={() =>
                 onUpdateSettings((prev) => ({ ...prev, theme: opt.id }))
               }
@@ -303,6 +320,7 @@ export function SettingsView({
 
         <button
           type="button"
+          aria-pressed={settings.tajweedEnabled}
           onClick={() =>
             onUpdateSettings((prev) => ({
               ...prev,
@@ -464,7 +482,10 @@ export function SettingsView({
             <span>مسح ذاكرة التخزين المؤقت</span>
           </button>
           {clearedNotice && (
-            <span className="text-xs font-semibold text-black dark:text-white">
+            <span
+              role="status"
+              className="text-xs font-semibold text-black dark:text-white"
+            >
               {clearedNotice}
             </span>
           )}
@@ -510,12 +531,18 @@ export function SettingsView({
           />
         </div>
         {backupNotice && (
-          <p className="text-xs font-semibold text-black dark:text-white">
+          <p
+            role="status"
+            className="text-xs font-semibold text-black dark:text-white"
+          >
             {backupNotice}
           </p>
         )}
         {backupError && (
-          <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+          <p
+            role="alert"
+            className="text-xs font-semibold text-neutral-600 dark:text-neutral-400"
+          >
             {backupError}
           </p>
         )}
@@ -528,6 +555,7 @@ export function SettingsView({
           onClick={() => setPendingImport(null)}
         >
           <div
+            ref={importDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="تأكيد استيراد النسخة الاحتياطية"
@@ -589,19 +617,31 @@ export function SettingsView({
           </button>
         </div>
         {updateStatus === 'latest' && (
-          <p className="text-xs font-semibold text-black dark:text-white">
+          <p
+            role="status"
+            className="text-xs font-semibold text-black dark:text-white"
+          >
             إصدارك هو الأحدث
           </p>
         )}
         {updateStatus === 'error' && (
-          <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+          <p
+            role="alert"
+            className="text-xs font-semibold text-neutral-600 dark:text-neutral-400"
+          >
             تعذّر التحقق من وجود تحديث، تحقق من اتصالك بالإنترنت وحاول مجدداً
           </p>
         )}
         {updateStatus === 'available' && latestUpdate && (
-          <div className="space-y-2 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
+          <div
+            role="status"
+            className="space-y-2 rounded-xl border border-neutral-200 dark:border-neutral-800 p-3"
+          >
             <p className="text-xs font-bold text-black dark:text-white">
-              يوجد تحديث جديد {latestUpdate.version}
+              يوجد تحديث جديد{' '}
+              <span dir="ltr" className="tabular-nums">
+                {latestUpdate.version}
+              </span>
             </p>
             {getUpdateSummary(latestUpdate.body) && (
               <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
@@ -613,7 +653,12 @@ export function SettingsView({
                 apkUrl={latestUpdate.apkUrl}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-black"
               >
-                <span>تحديث التطبيق إلى {latestUpdate.version}</span>
+                <span>
+                  تحديث التطبيق إلى{' '}
+                  <span dir="ltr" className="tabular-nums">
+                    {latestUpdate.version}
+                  </span>
+                </span>
                 <ExternalLink className="h-4 w-4 shrink-0" />
               </UpdateInstallButton>
             </div>
@@ -653,7 +698,7 @@ export function SettingsView({
               target="_blank"
               rel="noreferrer"
               dir="ltr"
-              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+              className="inline-flex min-h-[40px] items-center gap-1 py-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
             >
               <span>{ALFURQAN_SVG_PAGE_BASE}</span>
               <ExternalLink className="h-3 w-3 shrink-0" />
@@ -668,7 +713,7 @@ export function SettingsView({
               target="_blank"
               rel="noreferrer"
               dir="ltr"
-              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+              className="inline-flex min-h-[40px] items-center gap-1 py-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
             >
               <span>https://api.quran.com/api/v4/tafsirs/14</span>
               <ExternalLink className="h-3 w-3 shrink-0" />
@@ -683,7 +728,7 @@ export function SettingsView({
               target="_blank"
               rel="noreferrer"
               dir="ltr"
-              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+              className="inline-flex min-h-[40px] items-center gap-1 py-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
             >
               <span>{ALQURAN_BASE}</span>
               <ExternalLink className="h-3 w-3 shrink-0" />
@@ -698,7 +743,7 @@ export function SettingsView({
               target="_blank"
               rel="noreferrer"
               dir="ltr"
-              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+              className="inline-flex min-h-[40px] items-center gap-1 py-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
             >
               <span>{MP3QURAN_RECITERS_URL}</span>
               <ExternalLink className="h-3 w-3 shrink-0" />
@@ -713,7 +758,7 @@ export function SettingsView({
               target="_blank"
               rel="noreferrer"
               dir="ltr"
-              className="inline-flex items-center gap-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
+              className="inline-flex min-h-[40px] items-center gap-1 py-1 text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white underline break-all"
             >
               <span>{DEFAULT_AYAH_SAMPLE_FALLBACK.url}</span>
               <ExternalLink className="h-3 w-3 shrink-0" />

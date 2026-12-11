@@ -114,9 +114,9 @@ export async function shareAyahAsImage({
 
   ctx.fillStyle = fg;
   ctx.font = '600 30px "Cairo", sans-serif';
-  const cleanSurah = surahName.startsWith('سُورَةُ') || surahName.startsWith('سورة')
-    ? surahName
-    : `سورة ${surahName}`;
+  // (الجولة ٣، 4-12) cleanSurahName تنزع «سُورَةُ» المشكّلة أيضاً
+  // فلا «سورة سُورَةُ…» في الصورة ولا في نص المشاركة.
+  const cleanSurah = `سورة ${cleanSurahName(surahName) || surahName}`;
   ctx.fillText(`${cleanSurah} · الآية ${toArabicDigits(ayahNumber)}`, width / 2, refY);
 
   return new Promise((resolve, reject) => {
@@ -129,6 +129,7 @@ export async function shareAyahAsImage({
       const file = new File([blob], filename, { type: 'image/png' });
 
       let shared = false;
+      let cancelled = false;
       if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
@@ -138,13 +139,13 @@ export async function shareAyahAsImage({
           });
           shared = true;
         } catch (err: any) {
-          if (err?.name !== 'AbortError') {
-            // fall back to download
-          }
+          // (الجولة ٣، 3-15) إلغاء المستخدم للمشاركة لا ينزّل
+          // الملف رغم إلغائه — خلاف أي فشل آخر يرجع للتنزيل.
+          if (err?.name === 'AbortError') cancelled = true;
         }
       }
 
-      if (!shared) {
+      if (!shared && !cancelled) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

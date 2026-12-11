@@ -23,12 +23,15 @@ import {
   createSurahPlaylist,
   deleteSurahPlaylist,
   isFavouriteSurah,
+  parseSurahPlaylists,
   toggleFavouriteSurah,
   type SurahPlaylist,
 } from '../lib/playlists';
 import {
   ayahsLabel,
+  cleanSurahName,
   countLabel,
+  normalizeArabicSearch,
   formatAudioTime,
   getRevelationLabel,
   resolveJuzFromMeta,
@@ -83,7 +86,32 @@ export function RecitersView({
     total: number;
   }>({ active: false, done: 0, total: 0 });
   const [albumDownloadError, setAlbumDownloadError] = useState<string | null>(null);
+  // ملخص صادق بعد الألبوم (3-1): الناجح المحفوظ فعلاً والفاشل،
+  // مع قائمة الفاشل لزر إعادة المحاولة.
+  const [albumResult, setAlbumResult] = useState<{
+    succeeded: number;
+    failedSurahs: SurahReference[];
+    cancelled: boolean;
+  } | null>(null);
   const cancelAlbumDownloadRef = useRef(false);
+  // حارس تنزيل ألبوم واحد فقط (3-11): لا تنزيلان متزامنان لنفس
+  // القارئ (ولا لغيره) مهما تكرر الضغط أو غادر المستخدم وعاد.
+  const albumDownloadRef = useRef<{
+    reciterId: number;
+    controller: AbortController;
+  } | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      // مغادرة التبويب تفك التركيب: يُلغى التنزيل ولا يكمل في
+      // الخلفية ولا يكتب حالة بعد فك التركيب (3-11).
+      mountedRef.current = false;
+      cancelAlbumDownloadRef.current = true;
+      albumDownloadRef.current?.controller.abort();
+      albumDownloadRef.current = null;
+    };
+  }, []);
   // 166: رسالة خطأ واضحة عند فشل حفظ سورة واحدة (كالألبوم).
   const [singleDownloadError, setSingleDownloadError] = useState<string | null>(null);
   // 132 (1.4.18): تأكيد حذف نسخة محفوظة — رابط السورة بانتظار التأكيد.
@@ -92,11 +120,19 @@ export function RecitersView({
   // 179: السور المفضلة وقوائم التشغيل المخصصة (سور فقط).
   const [favourites, setFavourites] = useLocalStorage<number[]>(
     FAVOURITE_SURAHS_KEY,
-    []
+    [],
+    // مدقق شكل (3-10): أرقام سور صالحة فقط.
+    (v: unknown) =>
+      Array.isArray(v) &&
+      v.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 114)
   );
   const [playlists, setPlaylists] = useLocalStorage<SurahPlaylist[]>(
     SURAH_PLAYLISTS_KEY,
-    []
+    [],
+    // دالة تحقق قوائم التشغيل الموجودة (3-10): كل عنصر محفوظ
+    // يجب أن يجتازها، وإلا رجع الخطاف للقائمة الفارغة.
+    (v: unknown) =>
+      Array.isArray(v) && parseSurahPlaylists(v).length === v.length
   );
   const [favsOpen, setFavsOpen] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
@@ -105,118 +141,106 @@ export function RecitersView({
   const [playNotice, setPlayNotice] = useState<string | null>(null);
 
   const [durationsMap, setDurationsMap] = useState<Record<string, number>>({});
-  const [loadingDurations, setLoadingDurations] = useState<Record<string, boolean>>({});
-
-  const openReciter = useMemo(
-    () => reciters.find((r) => r.id === openReciterId) ?? null,
-    [reciters, openReciterId]
-  );
-
-  const activeMoshaf = useMemo(() => {
-    if (!openReciter || openReciter.moshaf.length === 0) return null;
-    return openReciter.moshaf[selectedMoshafIdx] ?? openReciter.moshaf[0];
-  }, [openReciter, selectedMoshafIdx]);
-
-  const availableSurahSet = useMemo(
-    () => getAvailableSurahsForMoshaf(activeMoshaf ?? undefined),
-    [activeMoshaf]
-  );
-
-  const allSurahs = useMemo<SurahReference[]>(
-    () => meta?.surahs.references ?? [],
-    [meta]
-  );
-
-  const filteredSurahs = useMemo(() => {
-    return allSurahs.filter((s) => {
-      if (juzFilter !== 'all') {
-        const sJuz = resolveJuzFromMeta(meta?.juzs.references, s.number, 1);
-        if (sJuz !== juzFilter) return false;
-      }
-      const q = surahQuery.trim();
-      if (q) {
-        return (
-          s.name.includes(q) ||
-          s.englishName.toLowerCase().includes(q.toLowerCase()) ||
-          String(s.number) === q
-        );
-      }
-      return true;
-    });
-  }, [allSurahs, juzFilter, meta, surahQuery]);
-
-  // Check Cache API status for current moshaf surahs
-  useEffect(() => {
-    if (!activeMoshaf || allSurahs.length === 0) return;
-    let cancelled = false;
-    (async () => {
-      const next: Record<string, boolean> = {};
-      for (const s of allSurahs) {
-        const url = getSurahAudioUrl(activeMoshaf, s.number);
-        if (await isAudioUrlCached(url)) {
-          next[url] = true;
-        }
-      }
-      if (!cancelled) {
-        setCachedUrls((prev) => ({ ...prev, ...next }));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeMoshaf, allSurahs]);
+  const durationsRef = useRef<Record<string, number>>({});
 
   // Store active playing track's real duration once loaded
   useEffect(() => {
     if (activeTrack && activeDuration > 0) {
-      setDurationsMap((prev) => ({ ...prev, [activeTrack.url]: activeDuration }));
+      durationsRef.current = {
+        ...durationsRef.current,
+        [activeTrack.url]: activeDuration,
+      };
+      setDurationsMap(durationsRef.current);
     }
   }, [activeTrack, activeDuration]);
 
-  // Probe real audio duration from metadata for a surah on demand
-  const probeDuration = useCallback(
-    (url: string) => {
-      if (durationsMap[url] || loadingDurations[url]) return;
-      setLoadingDurations((prev) => ({ ...prev, [url]: true }));
+  // فحص مدد السور (3-12): مهلة لكل فحص، وإلغاء عند تغيّر
+  // البحث/المصحف وفك التركيب، وسقف ٤ فحوص متزامنة مع طابور —
+  // كان تجمّد البيانات الوصفية يترك اتصالات معلّقة بلا نهاية
+  // وكل تغيّر بحث يطلق دفعة جديدة فوق القديمة.
+  const probeActiveRef = useRef<
+    Map<string, { audio: HTMLAudioElement; timer: ReturnType<typeof setTimeout> }>
+  >(new Map());
+  const probeQueueRef = useRef<string[]>([]);
+  const probeGenerationRef = useRef(0);
+
+  const cancelProbes = useCallback(() => {
+    probeGenerationRef.current += 1;
+    probeQueueRef.current = [];
+    for (const { audio, timer } of probeActiveRef.current.values()) {
+      clearTimeout(timer);
+      audio.removeAttribute('src');
+      try {
+        audio.load();
+      } catch {
+        // تجاهل: الهدف قطع الاتصال المعلّق فقط.
+      }
+    }
+    probeActiveRef.current.clear();
+  }, []);
+
+  useEffect(() => cancelProbes, [cancelProbes]);
+
+  const pumpProbes = useCallback(() => {
+    const generation = probeGenerationRef.current;
+    while (
+      probeActiveRef.current.size < 4 &&
+      probeQueueRef.current.length > 0
+    ) {
+      const url = probeQueueRef.current.shift() as string;
+      if (durationsRef.current[url] || probeActiveRef.current.has(url)) continue;
       const audio = new Audio();
       audio.preload = 'metadata';
-      const cleanup = () => {
+      const finish = (duration?: number) => {
+        const entry = probeActiveRef.current.get(url);
+        if (!entry || entry.audio !== audio) return;
+        clearTimeout(entry.timer);
+        probeActiveRef.current.delete(url);
         audio.removeEventListener('loadedmetadata', onMeta);
         audio.removeEventListener('error', onErr);
         audio.removeAttribute('src');
-        setLoadingDurations((prev) => {
-          const copy = { ...prev };
-          delete copy[url];
-          return copy;
-        });
-      };
-      const onMeta = () => {
-        if (Number.isFinite(audio.duration) && audio.duration > 0) {
-          setDurationsMap((prev) => ({ ...prev, [url]: audio.duration }));
+        if (generation !== probeGenerationRef.current) return;
+        if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
+          durationsRef.current = { ...durationsRef.current, [url]: duration };
+          setDurationsMap(durationsRef.current);
         }
-        cleanup();
+        pumpProbes();
       };
-      const onErr = () => {
-        cleanup();
-      };
+      const onMeta = () => finish(audio.duration);
+      const onErr = () => finish();
+      const timer = setTimeout(() => finish(), 10_000);
+      probeActiveRef.current.set(url, { audio, timer });
       audio.addEventListener('loadedmetadata', onMeta);
       audio.addEventListener('error', onErr);
       audio.src = url;
+    }
+  }, []);
+
+  const probeDuration = useCallback(
+    (url: string) => {
+      if (
+        durationsRef.current[url] ||
+        probeActiveRef.current.has(url) ||
+        probeQueueRef.current.includes(url)
+      ) {
+        return;
+      }
+      probeQueueRef.current.push(url);
+      pumpProbes();
     },
-    [durationsMap, loadingDurations]
+    [pumpProbes]
   );
 
-  // Gently probe first 10 visible surahs metadata when album opens
+  // Gently probe first 8 visible surahs metadata when album opens;
+  // تغيّر البحث/المصحف يلغي الدفعة القديمة قبل إطلاق الجديدة.
   useEffect(() => {
+    cancelProbes();
     if (!activeMoshaf || filteredSurahs.length === 0) return;
-    const firstBatch = filteredSurahs
+    filteredSurahs
       .filter((s) => availableSurahSet.has(s.number))
-      .slice(0, 8);
-    firstBatch.forEach((s) => {
-      const url = getSurahAudioUrl(activeMoshaf, s.number);
-      probeDuration(url);
-    });
-  }, [activeMoshaf, availableSurahSet, filteredSurahs, probeDuration]);
+      .slice(0, 8)
+      .forEach((s) => probeDuration(getSurahAudioUrl(activeMoshaf, s.number)));
+  }, [activeMoshaf, availableSurahSet, filteredSurahs, probeDuration, cancelProbes]);
 
   const handlePlayWholeQuran = async () => {
     if (!openReciter || !activeMoshaf) return;
@@ -251,7 +275,7 @@ export function RecitersView({
     } catch {
       // 166: فشل صامت سابقاً — الآن رسالة واضحة كالألبوم.
       setSingleDownloadError(
-        `تعذّر حفظ سورة ${surah.name} للاستماع دون اتصال — تحقق من الاتصال وحاول مجدداً.`
+        `تعذّر حفظ سورة ${cleanSurahName(surah.name)} للاستماع دون اتصال — تحقق من الاتصال وحاول مجدداً.`
       );
     } finally {
       setDownloadingUrl(null);
@@ -331,12 +355,21 @@ export function RecitersView({
     [reciters, selectedDefaultReciterId, allSurahs, playSurahFromReciter]
   );
 
-  const abortControllerRef = useRef<AbortController | null>(null);
   const [currentDownloadSurah, setCurrentDownloadSurah] = useState<string>('');
 
-  const handleDownloadAlbum = async () => {
+  const cancelAlbumDownload = useCallback(() => {
+    cancelAlbumDownloadRef.current = true;
+    albumDownloadRef.current?.controller.abort();
+  }, []);
+
+  const handleDownloadAlbum = async (onlySurahs?: SurahReference[]) => {
     if (!openReciter || !activeMoshaf) return;
-    const targets = allSurahs.filter((s) => availableSurahSet.has(s.number));
+    // لا تنزيل ألبوم ثانٍ أثناء عمل واحد (3-11).
+    if (albumDownloadRef.current) return;
+    const reciter = openReciter;
+    const moshaf = activeMoshaf;
+    const targets =
+      onlySurahs ?? allSurahs.filter((s) => availableSurahSet.has(s.number));
     if (targets.length === 0) {
       setAlbumDownloadError(
         'لا توجد سور متوفرة في هذا المصحف لحفظها للاستماع دون اتصال.'
@@ -344,49 +377,69 @@ export function RecitersView({
       return;
     }
 
-    abortControllerRef.current = new AbortController();
+    const controller = new AbortController();
+    albumDownloadRef.current = { reciterId: reciter.id, controller };
     cancelAlbumDownloadRef.current = false;
     setAlbumDownloadError(null);
+    setAlbumResult(null);
     setAlbumDownloadState({ active: true, done: 0, total: targets.length });
     setCurrentDownloadSurah('');
 
+    // عدّ صادق (3-1): النجاح هو الحفظ الفعلي دون اتصال
+    // (cached) أو كونها محفوظة أصلاً؛ ما نُزّل ولم يُحفظ أو
+    // رمى خطأً يُعدّ فاشلاً ويُعرض في الملخص مع زر إعادة.
     let done = 0;
-    let failedSurah: string | null = null;
-    let currentSurahName = '';
-    try {
-      for (const s of targets) {
-        if (cancelAlbumDownloadRef.current || abortControllerRef.current.signal.aborted) {
-          break;
-        }
-        currentSurahName = s.name;
-        setCurrentDownloadSurah(s.name);
-        const url = getSurahAudioUrl(activeMoshaf, s.number);
-        if (!cachedUrls[url]) {
+    let succeeded = 0;
+    const failedSurahs: SurahReference[] = [];
+    let cancelled = false;
+    for (const surah of targets) {
+      if (cancelAlbumDownloadRef.current || controller.signal.aborted) {
+        cancelled = true;
+        break;
+      }
+      if (mountedRef.current) setCurrentDownloadSurah(surah.name);
+      const url = getSurahAudioUrl(moshaf, surah.number);
+      if (cachedUrls[url]) {
+        succeeded += 1;
+      } else {
+        try {
           const res = await cacheAndDownloadAudio(
             url,
-            `${openReciter.name} - ${s.name}.mp3`,
+            `${reciter.name} - ${surah.name}.mp3`,
             false,
-            abortControllerRef.current.signal
+            controller.signal
           );
           if (res.cached) {
-            setCachedUrls((prev) => ({ ...prev, [url]: true }));
+            succeeded += 1;
+            if (mountedRef.current) {
+              setCachedUrls((prev) => ({ ...prev, [url]: true }));
+            }
+          } else {
+            failedSurahs.push(surah);
           }
+        } catch (err: unknown) {
+          if (
+            (err as { name?: string } | null)?.name === 'AbortError' ||
+            controller.signal.aborted
+          ) {
+            cancelled = true;
+            break;
+          }
+          failedSurahs.push(surah);
         }
-        done += 1;
+      }
+      done += 1;
+      if (mountedRef.current) {
         setAlbumDownloadState({ active: true, done, total: targets.length });
       }
-    } catch (err: unknown) {
-      if ((err as { name?: string } | null)?.name !== 'AbortError') {
-        // توقف التنزيل في المنتصف: أظهر للمستخدم ما تم وما فشل بدل الفشل الصامت
-        failedSurah = currentSurahName || null;
-        setAlbumDownloadError(
-          `تعذّر إكمال الحفظ — حُفظت ${toArabicDigits(done)} من أصل ${surahsLabel(targets.length)}${failedSurah ? ` (توقّف عند سورة ${failedSurah})` : ''}، أعد المحاولة.`
-        );
-      }
-    } finally {
-      abortControllerRef.current = null;
+    }
+    if (albumDownloadRef.current?.controller === controller) {
+      albumDownloadRef.current = null;
+    }
+    if (mountedRef.current) {
       setAlbumDownloadState((prev) => ({ ...prev, active: false }));
       setCurrentDownloadSurah('');
+      setAlbumResult({ succeeded, failedSurahs, cancelled });
     }
   };
 
@@ -394,7 +447,7 @@ export function RecitersView({
     return (
       <div className="mx-auto max-w-4xl px-4 py-20 flex flex-col items-center justify-center gap-3 text-sm text-neutral-500">
         <Loader2 className="h-7 w-7 animate-spin text-black dark:text-white" />
-        <span>جارٍ تحميل قائمة القرّاء...</span>
+        <span role="status">جارٍ تحميل قائمة القرّاء...</span>
       </div>
     );
   }
@@ -402,7 +455,7 @@ export function RecitersView({
   if (error) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-20 flex flex-col items-center justify-center gap-4 text-center">
-        <p className="text-sm text-neutral-700 dark:text-neutral-300">{error}</p>
+        <p role="alert" className="text-sm text-neutral-700 dark:text-neutral-300">{error}</p>
         <button
           type="button"
           onClick={onRetry}
@@ -423,6 +476,7 @@ export function RecitersView({
           <button
             type="button"
             onClick={() => {
+              cancelAlbumDownload();
               setOpenReciterId(null);
               setSelectedMoshafIdx(0);
               setJuzFilter('all');
@@ -430,6 +484,7 @@ export function RecitersView({
               // رسائل السياق السابق لا تظهر قديمة في سياق آخر.
               setPlayNotice(null);
               setAlbumDownloadError(null);
+              setAlbumResult(null);
               setSingleDownloadError(null);
             }}
             className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-neutral-200 px-3 text-xs font-semibold text-black hover:bg-neutral-50 dark:border-neutral-800 dark:text-white dark:hover:bg-neutral-950"
@@ -450,10 +505,13 @@ export function RecitersView({
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={idx === selectedMoshafIdx}
                 onClick={() => {
+                  cancelAlbumDownload();
                   setSelectedMoshafIdx(idx);
                   setPlayNotice(null);
                   setAlbumDownloadError(null);
+                  setAlbumResult(null);
                   setSingleDownloadError(null);
                 }}
                 className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -489,23 +547,18 @@ export function RecitersView({
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                 <span className="tabular-nums">
                   جارٍ الحفظ
-                  {currentDownloadSurah ? ` · سورة ${currentDownloadSurah}` : ''} (
+                  {currentDownloadSurah ? ` · سورة ${cleanSurahName(currentDownloadSurah)}` : ''} (
                   {toArabicDigits(albumDownloadState.done)}/
                   {toArabicDigits(albumDownloadState.total)})
                   {albumDownloadState.total > 0
-                    ? ` (${toArabicDigits(Math.round((albumDownloadState.done / albumDownloadState.total) * 100))}%)`
+                    ? ` (${toArabicDigits(Math.round((albumDownloadState.done / albumDownloadState.total) * 100))}٪)`
                     : ''}
                 </span>
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  cancelAlbumDownloadRef.current = true;
-                  if (abortControllerRef.current) {
-                    abortControllerRef.current.abort();
-                  }
-                }}
-                className="shrink-0 rounded-xl border border-neutral-300 px-3 py-1.5 text-xs font-bold text-black hover:bg-neutral-50 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-950"
+                onClick={cancelAlbumDownload}
+                className="min-h-[40px] shrink-0 rounded-xl border border-neutral-300 px-3 py-1.5 text-xs font-bold text-black hover:bg-neutral-50 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-950"
               >
                 إلغاء الحفظ
               </button>
@@ -526,19 +579,54 @@ export function RecitersView({
         </div>
 
         {albumDownloadError && (
-          <p className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+          <p
+            role="alert"
+            className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+          >
             {albumDownloadError}
           </p>
         )}
 
+        {albumResult && !albumDownloadState.active && (
+          <div
+            role={albumResult.failedSurahs.length > 0 ? 'alert' : 'status'}
+            className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
+          >
+            <p>
+              {albumResult.cancelled ? 'أُلغي الحفظ — ' : ''}
+              حُفظت {surahsLabel(albumResult.succeeded)} بنجاح
+              {albumResult.failedSurahs.length > 0
+                ? `، وتعذّر حفظ ${surahsLabel(albumResult.failedSurahs.length)} — تحقق من الاتصال وحاول مجدداً.`
+                : ' للاستماع دون اتصال.'}
+            </p>
+            {albumResult.failedSurahs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleDownloadAlbum(albumResult.failedSurahs)}
+                className="mt-2 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-black px-4 text-xs font-bold text-white dark:bg-white dark:text-black"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>
+                  إعادة محاولة حفظ السور الفاشلة (
+                  {toArabicDigits(albumResult.failedSurahs.length)})
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
         {playNotice && (
-          <p className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+          <p
+            role="status"
+            className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
             {playNotice}
           </p>
         )}
 
         {singleDownloadError && (
-          <p className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+          <p
+            role="alert"
+            className="mb-5 rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
             {singleDownloadError}
           </p>
         )}
@@ -547,10 +635,11 @@ export function RecitersView({
         <div className="mb-4 flex flex-col sm:flex-row gap-2.5">
           <input
             type="search"
+            aria-label="بحث السور باسمها أو اسمها الإنجليزي أو رقمها"
             value={surahQuery}
             onChange={(e) => setSurahQuery(e.target.value)}
             placeholder="ابحث باسم السورة أو اسمها الإنجليزي أو رقمها..."
-            className="flex-1 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
+            className="min-h-[44px] flex-1 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-neutral-500 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:placeholder:text-neutral-400 dark:focus:border-white"
           />
           <select
             aria-label="تصفية حسب الجزء"
@@ -572,7 +661,10 @@ export function RecitersView({
         {/* 114 Surahs List */}
         <div className="divide-y divide-neutral-200 dark:divide-neutral-800 rounded-2xl border border-neutral-200 dark:border-neutral-800">
           {filteredSurahs.length === 0 && (
-            <p className="px-4 py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
+            <p
+              role="status"
+              className="px-4 py-8 text-center text-xs text-neutral-500 dark:text-neutral-400"
+            >
               {allSurahs.length === 0
                 ? 'جارٍ تحميل قائمة السور...'
                 : 'لا نتائج مطابقة — جرّب كلمة أخرى أو غيّر تصفية الجزء.'}
@@ -720,7 +812,7 @@ export function RecitersView({
                           <button
                             type="button"
                             onClick={() => void handleDeleteCachedSurah(surah)}
-                            aria-label={`تأكيد حذف النسخة المحفوظة من سورة ${surah.name}`}
+                            aria-label={`تأكيد حذف النسخة المحفوظة من سورة ${cleanSurahName(surah.name)}`}
                             className="flex h-11 min-h-[44px] items-center justify-center rounded-xl border border-red-300 bg-red-50 px-3 text-xs font-bold text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
                           >
                             تأكيد حذف {surah.name}
@@ -737,7 +829,7 @@ export function RecitersView({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteUrl(url)}
-                          aria-label={`حذف النسخة المحفوظة من سورة ${surah.name}`}
+                          aria-label={`حذف النسخة المحفوظة من سورة ${cleanSurahName(surah.name)}`}
                           className="flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 hover:bg-neutral-100 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -766,7 +858,10 @@ export function RecitersView({
           استمع إلى تلاوة القرّاء أو احفظ السور للاستماع دون اتصال
         </p>
         {reciters.length > 0 && unavailableNames.length > 0 && (
-          <p className="mt-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+          <p
+            role="status"
+            className="mt-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400"
+          >
             {unavailableNames.length === 1
               ? `القارئ ${unavailableNames[0]} غير متاح حالياً.`
               : `القرّاء ${joinArabicNames(unavailableNames)} غير ${unavailableNames.length === 2 ? 'متاحان' : 'متاحون'} حالياً.`}
@@ -799,7 +894,9 @@ export function RecitersView({
         {favsOpen && (
           <div className="mt-3 space-y-4">
             {playNotice && (
-              <p className="rounded-xl border border-neutral-300 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+              <p
+                role="status"
+                className="rounded-xl border border-neutral-300 bg-neutral-50 px-3 py-2 text-xs leading-relaxed text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
                 {playNotice}
               </p>
             )}
@@ -847,7 +944,7 @@ export function RecitersView({
                   onChange={(e) => setNewPlaylistName(e.target.value)}
                   placeholder="اسم قائمة جديدة (مثلاً: ورد الصباح)"
                   aria-label="اسم قائمة التشغيل الجديدة"
-                  className="flex-1 min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3.5 text-sm text-black placeholder:text-neutral-400 focus:border-black focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
+                  className="flex-1 min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3.5 text-sm text-black placeholder:text-neutral-500 focus:border-black dark:placeholder:text-neutral-400 focus:outline-none dark:border-neutral-800 dark:bg-black dark:text-white dark:focus:border-white"
                 />
                 <button
                   type="button"
@@ -877,7 +974,10 @@ export function RecitersView({
                 </p>
               )}
               {playlistNotice && (
-                <p className="mt-2 text-xs font-semibold text-black dark:text-white">
+                <p
+                  role="status"
+                  className="mt-2 text-xs font-semibold text-black dark:text-white"
+                >
                   {playlistNotice}
                 </p>
               )}
@@ -954,6 +1054,7 @@ export function RecitersView({
                 setSelectedMoshafIdx(0);
                 setPlayNotice(null);
                 setAlbumDownloadError(null);
+                setAlbumResult(null);
                 setSingleDownloadError(null);
               }}
               className="flex min-h-[112px] flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-5 text-right transition-colors hover:border-black dark:border-neutral-800 dark:bg-black dark:hover:border-white"

@@ -6,7 +6,7 @@ import {
   RotateCcw,
   Volume2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAudio } from '../context/AudioContext';
 import {
   fetchIbnKathirByAyah,
@@ -56,10 +56,15 @@ export function UnderstandingView({
   const [uthmaniError, setUthmaniError] = useState<string | null>(null);
 
   const [tafsirEdition, setTafsirEdition] = useState<string>('14');
+  // المحتوى موسوم بسورة/آية/طبعة جلبه (3-3) حتى لا يُعرض تفسير
+  // آية سابقة تحت عنوان الآية المختارة الآن.
   const [tafsirContent, setTafsirContent] = useState<{
     text: string;
     isHtml: boolean;
     editionName: string;
+    surah: number;
+    ayah: number;
+    edition: string;
   } | null>(null);
   const [tafsirLoading, setTafsirLoading] = useState(true);
   const [tafsirError, setTafsirError] = useState<string | null>(null);
@@ -88,18 +93,31 @@ export function UnderstandingView({
     ? Math.max(1, Math.min(totalAyahsInSurah, selectedAyahNum))
     : Math.max(1, selectedAyahNum);
 
+  // حرّاس تسلسل (3-3): كل جلب يأخذ رقماً، والنتيجة القديمة لا
+  // تُكتب ولا تُطفئ مؤشر تحميل الأحدث عند تبديل سريع.
+  const uthmaniSeqRef = useRef(0);
+  const tafsirSeqRef = useRef(0);
+
   const loadSurah = useCallback(async (surahNum: number) => {
+    const seq = ++uthmaniSeqRef.current;
     setUthmaniLoading(true);
     setUthmaniError(null);
     try {
       const uRes = await fetchSurahUthmani(surahNum);
+      if (seq !== uthmaniSeqRef.current) return;
+      // بيانات لسورة غير المطلوبة (كاش تالف مثلاً) لا تُعرض.
+      if (uRes.data.number !== surahNum) {
+        setUthmaniError('تعذر تحميل النص القرآني للسورة.');
+        return;
+      }
       setUthmaniData(uRes.data);
     } catch (err) {
+      if (seq !== uthmaniSeqRef.current) return;
       setUthmaniError(
         userErrorMessage(err, 'تعذر تحميل النص القرآني للسورة.')
       );
     } finally {
-      setUthmaniLoading(false);
+      if (seq === uthmaniSeqRef.current) setUthmaniLoading(false);
     }
   }, []);
 
@@ -109,36 +127,57 @@ export function UnderstandingView({
 
   const loadCurrentTafsir = useCallback(
     async (surahNum: number, ayahNum: number, editionId: string) => {
+      const seq = ++tafsirSeqRef.current;
+      const isCurrent = () => seq === tafsirSeqRef.current;
       setTafsirLoading(true);
       setTafsirError(null);
       try {
         if (editionId === '14') {
           const res = await fetchIbnKathirByAyah(surahNum, ayahNum);
+          if (!isCurrent()) return;
           setTafsirContent({
             text: res.data.text,
             isHtml: true,
             editionName: res.data.resourceName || 'تفسير ابن كثير',
+            surah: surahNum,
+            ayah: ayahNum,
+            edition: editionId,
           });
         } else if (editionId === 'en.sahih') {
           // 143 (1.4.18): ترجمة إنجليزية — نص عادي فقط، موسومة
           // «ترجمة» لا «تفسير»، بلا أي ميزة من ميزات التفسير.
           const res = await fetchTranslation(surahNum, editionId);
-          const found = res.data.ayahs.find((a) => a.numberInSurah === ayahNum);
+          if (!isCurrent()) return;
+          const found =
+            res.data.number === surahNum
+              ? res.data.ayahs.find((a) => a.numberInSurah === ayahNum)
+              : undefined;
           setTafsirContent({
             text: found?.text || '',
             isHtml: false,
             editionName: 'ترجمة صحيح الدولية',
+            surah: surahNum,
+            ayah: ayahNum,
+            edition: editionId,
           });
         } else {
           const res = await fetchTafsir(surahNum, editionId);
-          const found = res.data.ayahs.find((a) => a.numberInSurah === ayahNum);
+          if (!isCurrent()) return;
+          const found =
+            res.data.number === surahNum
+              ? res.data.ayahs.find((a) => a.numberInSurah === ayahNum)
+              : undefined;
           setTafsirContent({
             text: found?.text || '',
             isHtml: false,
             editionName: res.data.editionName || 'التفسير',
+            surah: surahNum,
+            ayah: ayahNum,
+            edition: editionId,
           });
         }
       } catch (err) {
+        if (!isCurrent()) return;
         setTafsirContent(null);
         setTafsirError(
           userErrorMessage(
@@ -149,7 +188,7 @@ export function UnderstandingView({
           )
         );
       } finally {
-        setTafsirLoading(false);
+        if (isCurrent()) setTafsirLoading(false);
       }
     },
     []
@@ -162,13 +201,33 @@ export function UnderstandingView({
 
   const surahRefs = meta?.surahs.references ?? [];
 
+  // النص المعروض/المشارك من بيانات السورة المختارة حصراً (3-3):
+  // بيانات سورة سابقة باقية في الحالة لا تُقرأ تحت عنوان الجديدة.
   const currentUthmaniAyah = useMemo(
-    () => uthmaniData?.ayahs.find((a) => a.numberInSurah === safeAyahNum) ?? null,
-    [uthmaniData, safeAyahNum]
+    () =>
+      uthmaniForSelected?.ayahs.find(
+        (a) => a.numberInSurah === safeAyahNum
+      ) ?? null,
+    [uthmaniForSelected, safeAyahNum]
   );
 
+  // تفسير معروض فقط إن كان لسورة/آية/طبعة الاختيار الحالي (3-3).
+  const displayedTafsir =
+    tafsirContent &&
+    tafsirContent.surah === selectedSurah &&
+    tafsirContent.ayah === safeAyahNum &&
+    tafsirContent.edition === tafsirEdition
+      ? tafsirContent
+      : null;
+
   const handleShareCurrentAyah = useCallback(async () => {
-    if (!currentUthmaniAyah) return;
+    // مشاركة فقط إن كانت الآية للسورة/الرقم المختارين فعلاً (3-3).
+    if (
+      !currentUthmaniAyah ||
+      !uthmaniForSelected ||
+      currentUthmaniAyah.numberInSurah !== safeAyahNum
+    )
+      return;
     setSharingAyah(true);
     setShareFeedback(null);
     try {
@@ -178,7 +237,7 @@ export function UnderstandingView({
           selectedSurah,
           currentUthmaniAyah.numberInSurah
         ),
-        surahName: uthmaniData?.name ?? '',
+        surahName: uthmaniForSelected.name,
         ayahNumber: safeAyahNum,
         darkMode: isDark,
       });
@@ -194,21 +253,21 @@ export function UnderstandingView({
     } finally {
       setSharingAyah(false);
     }
-  }, [currentUthmaniAyah, selectedSurah, uthmaniData?.name, safeAyahNum, isDark]);
+  }, [currentUthmaniAyah, selectedSurah, uthmaniForSelected, safeAyahNum, isDark]);
 
   const sanitizedHtml = useMemo(() => {
-    if (!tafsirContent?.isHtml || !tafsirContent.text) return '';
-    return sanitizeTafsirHtml(tafsirContent.text);
-  }, [tafsirContent]);
+    if (!displayedTafsir?.isHtml || !displayedTafsir.text) return '';
+    return sanitizeTafsirHtml(displayedTafsir.text);
+  }, [displayedTafsir]);
 
-  const isLongText = (tafsirContent?.text?.length ?? 0) > 1000;
+  const isLongText = (displayedTafsir?.text?.length ?? 0) > 1000;
   const currentEditionDef =
     TRANSLATION_EDITIONS.find((e) => e.id === tafsirEdition) ??
     TAFSIR_EDITIONS.find((e) => e.id === tafsirEdition);
   const isTranslationEdition = tafsirEdition === 'en.sahih';
   const currentEditionLabel =
     currentEditionDef?.label ??
-    tafsirContent?.editionName ??
+    displayedTafsir?.editionName ??
     (isTranslationEdition ? 'الترجمة' : 'التفسير');
   // اسم صوت عينة الآية كما يختاره playAyahSample (القارئ الافتراضي
   // من الإعدادات، أو الصوت الاحتياطي إن لم تتوفر عينات له).
@@ -244,6 +303,7 @@ export function UnderstandingView({
             <button
               key={tab.id}
               type="button"
+              aria-pressed={subMode === tab.id}
               onClick={() => setSubMode(tab.id)}
               className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 subMode === tab.id
@@ -341,14 +401,14 @@ export function UnderstandingView({
             <div className="mushaf-page-surface rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6">
               <div className="mb-3 flex items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
                 <span>
-                  {uthmaniData?.name ? `${uthmaniData.name} · ` : ''}الآية{' '}
+                  {uthmaniForSelected?.name ? `${uthmaniForSelected.name} · ` : ''}الآية{' '}
                   {toArabicDigits(safeAyahNum)}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
-                      void playAyahSample(currentUthmaniAyah, uthmaniData?.name ?? '')
+                      void playAyahSample(currentUthmaniAyah, uthmaniForSelected?.name ?? '')
                     }
                     aria-label={`استمع إلى هذه الآية فقط بصوت ${sampleReciterName}`}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold text-black hover:bg-neutral-100 dark:border-neutral-700 dark:text-white dark:hover:bg-neutral-900"
@@ -381,7 +441,10 @@ export function UnderstandingView({
                 <span className="text-xl">﴿{toArabicDigits(safeAyahNum)}﴾</span>
               </p>
               {shareFeedback && (
-                <p className="mt-2 text-xs font-semibold text-black dark:text-white">
+                <p
+                  role="status"
+                  className="mt-2 text-xs font-semibold text-black dark:text-white"
+                >
                   {shareFeedback}
                 </p>
               )}
@@ -437,7 +500,7 @@ export function UnderstandingView({
                   </span>
                 </button>
               </div>
-            ) : !tafsirContent?.text ? (
+            ) : !displayedTafsir?.text ? (
               <p className="text-sm text-neutral-500 dark:text-neutral-400 py-4 text-center">
                 {isTranslationEdition
                   ? 'لا يتوفر نص ترجمة لهذه الآية.'
@@ -446,14 +509,14 @@ export function UnderstandingView({
             ) : (
               <div>
                 <div className={`relative ${!isExpanded && isLongText ? 'max-h-96 overflow-hidden' : ''}`}>
-                  {tafsirContent.isHtml ? (
+                  {displayedTafsir.isHtml ? (
                     <div
                       className="text-sm sm:text-base leading-[2] text-neutral-800 dark:text-neutral-200 font-normal [&_p]:mb-3 [&_.blue]:font-bold [&_.blue]:text-black dark:[&_.blue]:text-white [&_.arabic]:font-quran [&_.arabic]:text-lg"
                       dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
                     />
                   ) : (
                     <p className="text-sm sm:text-base leading-[1.95] text-neutral-800 dark:text-neutral-200 whitespace-pre-line">
-                      {tafsirContent.text}
+                      {displayedTafsir.text}
                     </p>
                   )}
                   {!isExpanded && isLongText && (
@@ -465,6 +528,7 @@ export function UnderstandingView({
                   <div className="mt-4 flex justify-center">
                     <button
                       type="button"
+                      aria-expanded={isExpanded}
                       onClick={() => setIsExpanded((prev) => !prev)}
                       className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-5 py-2 text-xs font-bold text-black dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
                     >
@@ -530,6 +594,7 @@ export function UnderstandingView({
             </div>
             <button
               type="button"
+              aria-pressed={tajweedActive}
               onClick={() => setTajweedActive((v) => !v)}
               className={`min-h-[40px] rounded-xl px-4 text-xs font-bold transition-colors ${
                 tajweedActive
@@ -545,10 +610,10 @@ export function UnderstandingView({
 
           <div className="mushaf-page-surface rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-7 space-y-4">
             <h2 className="font-quran text-xl font-bold text-center text-black dark:text-white">
-              {uthmaniData?.name ?? 'جارٍ تحميل اسم السورة...'}
+              {uthmaniForSelected?.name ?? 'جارٍ تحميل اسم السورة...'}
             </h2>
             <div className="font-quran text-2xl leading-[2.3] text-justify text-black dark:text-white">
-              {uthmaniData?.ayahs.map((ayah) => (
+              {uthmaniForSelected?.ayahs.map((ayah) => (
                 <span key={ayah.number}>
                   <TajweedText
                     text={stripLeadingBasmala(

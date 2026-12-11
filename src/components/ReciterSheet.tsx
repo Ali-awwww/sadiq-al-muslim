@@ -1,4 +1,5 @@
 import { Check, Loader2, RotateCcw, X } from 'lucide-react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { surahsLabel } from '../lib/arabic';
 import type { Reciter } from '../types/quran';
 
@@ -23,6 +24,10 @@ export function ReciterSheet({
   selectedReciterId,
   onSelectReciter,
 }: ReciterSheetProps) {
+  // إدارة تركيز النافذة (4-1): تركيز أولي، Escape للإغلاق، حبس
+  // Tab، وإعادة التركيز للزر الفاتح عند الإغلاق.
+  const dialogRef = useDialogFocus(open, onClose);
+
   if (!open) return null;
 
   return (
@@ -31,6 +36,8 @@ export function ReciterSheet({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="اختيار القارئ"

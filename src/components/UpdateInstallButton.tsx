@@ -60,7 +60,9 @@ export function UpdateInstallButton({
       <button
         type="button"
         onClick={startInstall}
-        disabled={started && !showFallback && !dismissed}
+        // التعطيل مرتبط بالمهلة وحدها (2-3): إخفاء الإرشاد قبل
+        // انتهائها لا يعيد تفعيل الزر فيتيح تنزيلاً ثانياً.
+        disabled={started && !showFallback}
         className={`${
           className ??
           'min-h-[44px] rounded-xl bg-black px-5 py-2.5 text-xs font-bold text-white dark:bg-white dark:text-black'

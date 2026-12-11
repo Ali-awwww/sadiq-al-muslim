@@ -54,23 +54,87 @@ export interface FetchResult<T> {
 const FETCH_TIMEOUT_MS = 30000;
 
 /**
- * fetch بمهلة 30 ثانية — يرمي خطأ عند انتهاء المهلة بدل التعليق
- * إلى الأبد على الاتصالات البطيئة. مُصدَّرة ليستخدمها فحص
- * التحديث (updateCheck.ts) بدل نسخته اليدوية.
+ * fetch بمهلة 30 ثانية تشمل قراءة الجسم (الجولة ٣، 3-6) — كانت
+ * المهلة تنتهي عند وصول الترويسات، فجسم متجمد يعلّق التحميل بلا
+ * نهاية. المؤقّت لا يُمسح عند حلّ fetch بل عند انتهاء قراءة
+ * الجسم (json/text/blob/arrayBuffer/formData) أو فشلها، والإلغاء
+ * بالمهلة أثناء القراءة يرمي خطأ المهلة العربي نفسه. إشارة إلغاء
+ * خارجية في init تُحترم أيضاً وتبقى AbortError كما هي (لا تُلبس
+ * لبوس المهلة). مُصدَّرة ليستخدمها فحص التحديث (updateCheck.ts).
  */
-export async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchWithTimeout(
+  url: string,
+  init?: RequestInit,
+  timeoutMs: number = FETCH_TIMEOUT_MS
+): Promise<Response> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } catch (err) {
-    if ((err as Error)?.name === 'AbortError') {
-      throw new Error('انتهت مهلة الاتصال بالخادم (30 ثانية)');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort(externalSignal.reason);
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
+  const cleanup = () => {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  };
+  const timeoutError = () =>
+    new Error(`انتهت مهلة الاتصال بالخادم (${Math.round(timeoutMs / 1000)} ثانية)`);
+
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    cleanup();
+    if (timedOut && (err as Error)?.name === 'AbortError') throw timeoutError();
+    throw err;
+  }
+
+  // لفّ طرق قراءة الجسم: المؤقّت يبقى حياً أثناء القراءة فيلغي
+  // الجسم المتجمد، ويُمسح عند انتهائها. clone يُلفّ بدوره.
+  const wrapBodyReader = (res: Response): Response => {
+    const bodyMethods = ['json', 'text', 'blob', 'arrayBuffer', 'formData'] as const;
+    for (const method of bodyMethods) {
+      const original = res[method];
+      if (typeof original !== 'function') continue;
+      try {
+        (res as unknown as Record<string, unknown>)[method] = async () => {
+          try {
+            return await original.call(res);
+          } catch (err) {
+            if (timedOut && (err as Error)?.name === 'AbortError') {
+              throw timeoutError();
+            }
+            throw err;
+          } finally {
+            cleanup();
+          }
+        };
+      } catch {
+        // ردّ غير قابل للتعديل — يبقى المؤقّت حياً حتى انتهاء
+        // مهلته فيلغي القراءة المتجمدة على أي حال.
+      }
+    }
+    const originalClone = res.clone;
+    if (typeof originalClone === 'function') {
+      try {
+        (res as unknown as Record<string, unknown>).clone = () =>
+          wrapBodyReader(originalClone.call(res));
+      } catch {
+        // كما أعلاه.
+      }
+    }
+    return res;
+  };
+
+  if (!response.body && typeof response.json !== 'function') cleanup();
+  return wrapBodyReader(response);
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -79,6 +143,87 @@ async function fetchJson<T>(url: string): Promise<T> {
     throw new Error(`فشل الاتصال بالخادم (${response.status})`);
   }
   return (await response.json()) as T;
+}
+
+/**
+ * تحقق شكل البيانات (الجولة ٣، 3-5): كان مسار الشبكة يتحقق من
+ * الشكل وإصابة الكاش ترجع أي قيمة كما هي، فإدخال ناقص الحقول
+ * (شكل قديم/تالف) يُخدم للأبد ويُسقط المستهلكين عند كل فتح.
+ * الآن التحقق نفسه على الكاش والشبكة معاً؛ كاش غير صالح يُتجاهل
+ * ويُعاد الجلب (ويُكتب فوقه).
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidAyah(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.text === 'string' &&
+    value.text.length > 0 &&
+    typeof value.numberInSurah === 'number'
+  );
+}
+
+function isValidAyahList(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.every(isValidAyah);
+}
+
+function isValidMeta(value: unknown): value is QuranMeta {
+  if (!isRecord(value)) return false;
+  const surahs = value.surahs;
+  const juzs = value.juzs;
+  const pages = value.pages;
+  if (!isRecord(surahs) || !isRecord(juzs) || !isRecord(pages)) return false;
+  const surahRefs = surahs.references;
+  if (
+    !Array.isArray(surahRefs) ||
+    surahRefs.length === 0 ||
+    !surahRefs.every(
+      (r) => isRecord(r) && typeof r.number === 'number' && typeof r.name === 'string'
+    )
+  ) {
+    return false;
+  }
+  const isRefList = (refs: unknown): boolean =>
+    Array.isArray(refs) &&
+    refs.length > 0 &&
+    refs.every(
+      (r) => isRecord(r) && typeof r.surah === 'number' && typeof r.ayah === 'number'
+    );
+  return isRefList(juzs.references) && isRefList(pages.references);
+}
+
+function isValidSurahData(value: unknown): value is SurahData {
+  return isRecord(value) && isValidAyahList(value.ayahs);
+}
+
+function isValidMushafPage(value: unknown): value is MushafPageData {
+  return isRecord(value) && isValidAyahList(value.ayahs);
+}
+
+function isValidJuzData(
+  value: unknown
+): value is { number: number; ayahs: Ayah[] } {
+  return isRecord(value) && isValidAyahList(value.ayahs);
+}
+
+function isValidAyahData(value: unknown): value is Ayah {
+  return isValidAyah(value);
+}
+
+function isValidReciterList(value: unknown): value is Reciter[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (r) =>
+        isRecord(r) &&
+        typeof r.id === 'number' &&
+        typeof r.name === 'string' &&
+        Array.isArray(r.moshaf)
+    )
+  );
 }
 
 export const TAFSIR_EDITIONS = [
@@ -114,7 +259,12 @@ export async function fetchIbnKathirByAyah(
   const cacheKey = `tafsir_qurancom_14_${safeSurah}_${safeAyah}`;
 
   const cached = await idbGet<QuranComTafsirAyahResult>(cacheKey);
-  if (cached && cached.text) {
+  if (
+    cached &&
+    typeof cached.text === 'string' &&
+    cached.text.length > 0 &&
+    typeof cached.resourceName === 'string'
+  ) {
     return { data: cached, fromCache: true };
   }
 
@@ -146,14 +296,14 @@ export async function fetchIbnKathirByAyah(
 export async function fetchQuranMeta(): Promise<FetchResult<QuranMeta>> {
   const cacheKey = 'meta_v1';
   const cached = await idbGet<QuranMeta>(cacheKey);
-  if (cached) {
+  if (isValidMeta(cached)) {
     return { data: cached, fromCache: true };
   }
 
   const json = await fetchJson<{ code: number; status: string; data: QuranMeta }>(
     `${ALQURAN_BASE}/meta`
   );
-  if (!json?.data?.surahs?.references) {
+  if (!isValidMeta(json?.data)) {
     throw new Error('استجابة غير صالحة لبيانات الفهرس');
   }
   await idbSet(cacheKey, json.data);
@@ -164,14 +314,14 @@ export async function fetchMushafPage(page: number): Promise<FetchResult<MushafP
   const safePage = Math.max(1, Math.min(604, page));
   const cacheKey = `page_uthmani_${safePage}`;
   const cached = await idbGet<MushafPageData>(cacheKey);
-  if (cached) {
+  if (isValidMushafPage(cached)) {
     return { data: cached, fromCache: true };
   }
 
   const json = await fetchJson<{ code: number; data: MushafPageData }>(
     `${ALQURAN_BASE}/page/${safePage}/quran-uthmani`
   );
-  if (!json?.data?.ayahs) {
+  if (!isValidMushafPage(json?.data)) {
     throw new Error(`تعذر تحميل الصفحة ${safePage}`);
   }
   await idbSet(cacheKey, json.data);
@@ -182,14 +332,14 @@ export async function fetchSurahUthmani(surahNumber: number): Promise<FetchResul
   const safeSurah = Math.max(1, Math.min(114, surahNumber));
   const cacheKey = `surah_uthmani_${safeSurah}`;
   const cached = await idbGet<SurahData>(cacheKey);
-  if (cached) {
+  if (isValidSurahData(cached)) {
     return { data: cached, fromCache: true };
   }
 
   const json = await fetchJson<{ code: number; data: SurahData }>(
     `${ALQURAN_BASE}/surah/${safeSurah}/quran-uthmani`
   );
-  if (!json?.data?.ayahs) {
+  if (!isValidSurahData(json?.data)) {
     throw new Error(`تعذر تحميل السورة رقم ${safeSurah}`);
   }
   await idbSet(cacheKey, json.data);
@@ -200,14 +350,14 @@ export async function fetchJuzUthmani(juzNumber: number): Promise<FetchResult<{ 
   const safeJuz = Math.max(1, Math.min(30, juzNumber));
   const cacheKey = `juz_uthmani_${safeJuz}`;
   const cached = await idbGet<{ number: number; ayahs: Ayah[] }>(cacheKey);
-  if (cached) {
+  if (isValidJuzData(cached)) {
     return { data: cached, fromCache: true };
   }
 
   const json = await fetchJson<{ code: number; data: { number: number; ayahs: Ayah[] } }>(
     `${ALQURAN_BASE}/juz/${safeJuz}/quran-uthmani`
   );
-  if (!json?.data?.ayahs) {
+  if (!isValidJuzData(json?.data)) {
     throw new Error(`تعذر تحميل الجزء رقم ${safeJuz}`);
   }
   await idbSet(cacheKey, json.data);
@@ -222,7 +372,7 @@ export async function fetchTafsir(
   const safeSurah = Math.max(1, Math.min(114, surahNumber));
   const cacheKey = `tafsir_${editionId}_${safeSurah}_v2`;
   const cached = await idbGet<SurahData & { editionName?: string }>(cacheKey);
-  if (cached) {
+  if (isValidSurahData(cached)) {
     return { data: cached, fromCache: true };
   }
 
@@ -236,11 +386,11 @@ export async function fetchTafsir(
 
   let data = await requestEdition(editionId);
 
-  if (!data?.ayahs || data.edition?.type !== 'tafsir') {
+  if (!isValidAyahList(data?.ayahs) || data?.edition?.type !== 'tafsir') {
     data = await requestEdition('ar.muyassar');
   }
 
-  if (!data?.ayahs) {
+  if (!isValidAyahList(data?.ayahs)) {
     throw new Error(`تعذر تحميل التفسير للسورة ${safeSurah}`);
   }
 
@@ -266,7 +416,7 @@ export async function fetchTranslation(
   const safeSurah = Math.max(1, Math.min(114, surahNumber));
   const cacheKey = `translation_${editionId}_${safeSurah}_v1`;
   const cached = await idbGet<SurahData & { editionName?: string }>(cacheKey);
-  if (cached) {
+  if (isValidSurahData(cached)) {
     return { data: cached, fromCache: true };
   }
 
@@ -276,7 +426,7 @@ export async function fetchTranslation(
   }>(`${ALQURAN_BASE}/surah/${safeSurah}/${editionId}`);
   const data = json?.data;
 
-  if (!data?.ayahs || data.edition?.type !== 'translation') {
+  if (!isValidAyahList(data?.ayahs) || data?.edition?.type !== 'translation') {
     throw new Error(`تعذر تحميل الترجمة للسورة ${safeSurah}`);
   }
 
@@ -293,14 +443,14 @@ export async function fetchAyahByNumber(globalAyahNumber: number): Promise<Fetch
   const safeNum = Math.max(1, Math.min(6236, globalAyahNumber));
   const cacheKey = `ayah_uthmani_${safeNum}`;
   const cached = await idbGet<Ayah>(cacheKey);
-  if (cached) {
+  if (isValidAyahData(cached)) {
     return { data: cached, fromCache: true };
   }
 
   const json = await fetchJson<{ code: number; data: Ayah }>(
     `${ALQURAN_BASE}/ayah/${safeNum}/quran-uthmani`
   );
-  if (!json?.data?.text) {
+  if (!isValidAyahData(json?.data)) {
     throw new Error('تعذر جلب الآية من الخادم');
   }
   await idbSet(cacheKey, json.data);
@@ -392,7 +542,7 @@ export async function fetchAllowedReciters(): Promise<FetchResult<Reciter[]>> {
   const cached = await idbGet<ReciterCacheEntry>(cacheKey);
   // القائمة الجزئية محفوظة مع طابع زمني (168): تُستخدم 24 ساعة
   // حتى لو غاب قارئ — لا إعادة جلب عند كل تشغيل.
-  if (cached && Array.isArray(cached.data) && cached.data.length > 0) {
+  if (cached && isValidReciterList(cached.data)) {
     const ageMs = Date.now() - (cached.savedAt ?? 0);
     if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < RECITER_CACHE_TTL_MS) {
       return { data: cached.data, fromCache: true };

@@ -223,24 +223,64 @@ function validateSettingsValue(value: unknown): void {
  * بـJSON.stringify كانت تجعله `'"endOfSurah"'` فيضيع الوضع بصمت
  * بعد الاستيراد. لذلك يُكتب خاماً كما كان، مع فكّ اقتباس واحد إن
  * وصل مقتبساً من نسخة صُنعت بعد استيراد قديم معطوب.
+ * (الجولة ٣، 3-16) الكتابة ذرّية عملياً: القيم القديمة تُحفظ
+ * أولاً، وعند فشل أي كتابة (امتلاء) يُتراجع عن كل ما كُتب
+ * ويُرمى خطأ عربي — لا استيراد جزئي مخلوط.
  */
 export function writeBackupDataToStorage(
   data: Record<string, unknown>,
-  storage: Pick<Storage, 'setItem'>
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 ): void {
-  for (const [key, value] of Object.entries(data)) {
-    if (key === SLEEP_MODE_KEY && typeof value === 'string') {
-      let raw = value;
-      try {
-        const unquoted: unknown = JSON.parse(value);
-        if (typeof unquoted === 'string') raw = unquoted;
-      } catch {
-        // نص خام أصلاً ('endOfSurah') — يُكتب كما هو.
+  // تجهيز كل القيم قبل أي كتابة، وحفظ القيم القديمة للتراجع.
+  const entries: Array<[string, string]> = Object.entries(data).map(
+    ([key, value]): [string, string] => {
+      if (key === SLEEP_MODE_KEY && typeof value === 'string') {
+        let raw = value;
+        try {
+          const unquoted: unknown = JSON.parse(value);
+          if (typeof unquoted === 'string') raw = unquoted;
+        } catch {
+          // نص خام أصلاً ('endOfSurah') — يُكتب كما هو.
+        }
+        return [key, raw];
       }
-      storage.setItem(key, raw);
-    } else {
-      storage.setItem(key, JSON.stringify(value));
+      return [key, JSON.stringify(value)];
     }
+  );
+  const previous = new Map<string, string | null>(
+    entries.map(([key]) => [key, storage.getItem(key)])
+  );
+
+  const written: string[] = [];
+  try {
+    for (const [key, raw] of entries) {
+      storage.setItem(key, raw);
+      written.push(key);
+    }
+  } catch {
+    // (الجولة ٣، 3-16) امتلاء التخزين في المنتصف كان يترك
+    // بيانات مخلوطة (بعضها مستورد وبعضها قديم). تراجع كامل عن
+    // ما كُتب فعلاً، ثم خطأ عربي واضح.
+    let rolledBack = true;
+    for (const key of written.reverse()) {
+      const old = previous.get(key) ?? null;
+      try {
+        if (old === null) storage.removeItem(key);
+        else storage.setItem(key, old);
+      } catch {
+        try {
+          storage.removeItem(key);
+          if (old !== null) storage.setItem(key, old);
+        } catch {
+          rolledBack = false;
+        }
+      }
+    }
+    throw new Error(
+      rolledBack
+        ? 'تعذّر استيراد النسخة الاحتياطية — امتلأت مساحة التخزين، وأُعيدت بياناتك السابقة كما كانت'
+        : 'تعذّر استيراد النسخة الاحتياطية — امتلأت مساحة التخزين أثناء الاستيراد، وقد تكون بعض البيانات غير مكتملة'
+    );
   }
 }
 

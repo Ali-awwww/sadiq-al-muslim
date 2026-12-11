@@ -1,4 +1,5 @@
 import { Pause, Play } from 'lucide-react';
+import { cleanSurahName } from '../lib/arabic';
 
 /**
  * زر «استمع» المباشر (1.4.16): يشغّل السورة الحالية بالقارئ الافتراضي
@@ -23,9 +24,11 @@ export function ListenButton({ surahName, reciterName, isPlaying, onListen }: Li
       type="button"
       onClick={onListen}
       aria-label={
+        // cleanSurahName تنزع بادئة «سُورَةُ» المشكّلة من اسم
+        // المصدر حتى لا تظهر «سورة سُورَةُ…» (4-12).
         isPlaying
-          ? `إيقاف مؤقت لتلاوة سورة ${surahName}`
-          : `استمع إلى سورة ${surahName}`
+          ? `إيقاف مؤقت لتلاوة سورة ${cleanSurahName(surahName)}`
+          : `استمع إلى سورة ${cleanSurahName(surahName)}`
       }
       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-black px-3.5 py-1.5 text-xs font-bold text-white transition-transform active:scale-95 dark:bg-white dark:text-black"
     >

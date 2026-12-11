@@ -8,6 +8,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { fetchAyahByNumber } from '../lib/api';
 import {
   loadLastAyahOfDay,
@@ -36,6 +37,7 @@ import {
   syncWirdReminder,
 } from '../lib/nativeReminders';
 import {
+  countLabel,
   getDeterministicAyahOfDayNumber,
   getTodayDateString,
   stripLeadingBasmala,
@@ -46,27 +48,20 @@ import type { Ayah, KhatmaState, LastReadPosition, QuranMeta } from '../types/qu
 
 type ReminderNoticeKey = 'daily' | 'second' | 'evening' | 'test';
 
-/** صيغة «يوم» حسب العدد: يوم واحد / يومان / أيام / يوماً. */
-function daysLabel(n: number): string {
-  if (n === 1) return 'يوم واحد';
-  if (n === 2) return 'يومان';
-  if (n >= 3 && n <= 10) return `${toArabicDigits(n)} أيام`;
-  return `${toArabicDigits(n)} يوماً`;
-}
-
-/** صيغة «صفحة» حسب العدد: صفحة واحدة / صفحتان / صفحات / صفحة. */
-function pagesLabel(n: number): string {
-  if (n === 1) return 'صفحة واحدة';
-  if (n === 2) return 'صفحتان';
-  if (n >= 3 && n <= 10) return `${toArabicDigits(n)} صفحات`;
-  return `${toArabicDigits(n)} صفحة`;
-}
+/** صيغتا «يوم» و«صفحة» عبر countLabel المشتركة (2-2) —
+ * النسختان المحليتان كانتا تكرران خلل الأعداد المركّبة. */
+const daysLabel = (n: number): string =>
+  countLabel(n, 'يوم واحد', 'يومان', 'أيام', 'يوماً');
+const pagesLabel = (n: number): string =>
+  countLabel(n, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة');
 
 // نصوص موحّدة لنجاح/فشل التذكيرات الثلاثة (K13).
 const reminderOnNotice = (name: string) => `تم تفعيل ${name}.`;
 const reminderOffNotice = (name: string) => `تم إيقاف ${name}.`;
 const reminderFailNotice = (name: string) =>
   `تعذّر تفعيل ${name} — تأكد من السماح بإذن الإشعارات.`;
+const reminderOffFailNotice = (name: string) =>
+  `تعذّر إيقاف ${name} — قد يصلك التذكير المجدول، حاول الإيقاف مجدداً.`;
 
 interface KhatmaViewProps {
   khatma: KhatmaState;
@@ -106,6 +101,10 @@ export function KhatmaView({
     setReminderNotices((prev) => ({ ...prev, [key]: msg ?? undefined }));
   // تأكيد إعادة ضبط سجل الختمة: المسح بلا رجعة فلا يحدث بنقرة واحدة.
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const confirmResetDialogRef = useDialogFocus(
+    confirmResetOpen,
+    () => setConfirmResetOpen(false)
+  );
   // تذكيرات إضافية (181): قسم قابل للطي — شاشات نظيفة مرتبة.
   const [extraRemindersOpen, setExtraRemindersOpen] = useState(false);
 
@@ -169,11 +168,33 @@ export function KhatmaView({
     onUpdateKhatma((prev) => applyLogPages(prev, delta, today, lastRead?.page ?? 1));
   };
 
+  // على الويب لا جدولة أصلية: «مفعّل» صادقة فقط بإذن إشعارات
+  // ممنوح، وإلا فاحص App لن يطلق شيئاً والواجهة تكذب (3-9).
+  const ensureWebNotificationPermission = async (): Promise<boolean> => {
+    if (typeof Notification === 'undefined') {
+      setNotifStatus('unsupported');
+      return false;
+    }
+    if (Notification.permission === 'granted') return true;
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifStatus(perm);
+      return perm === 'granted';
+    } catch {
+      return false;
+    }
+  };
+
   const handleToggleReminder = async () => {
     setReminderNotice('daily', null);
     if (khatma.reminderEnabled) {
+      const ok = await syncWirdReminder(false, khatma.reminderTime);
+      if (!ok && isNativePlatform()) {
+        // الإلغاء فشل: التذكير ما زال مجدولاً فلا تدّعي الواجهة إيقافه.
+        setReminderNotice('daily', reminderOffFailNotice('تذكير الورد اليومي'));
+        return;
+      }
       onUpdateKhatma((prev) => ({ ...prev, reminderEnabled: false }));
-      await syncWirdReminder(false, khatma.reminderTime);
       setReminderNotice('daily', reminderOffNotice('تذكير الورد اليومي'));
       return;
     }
@@ -221,8 +242,12 @@ export function KhatmaView({
   const handleToggleSecondReminder = async () => {
     setReminderNotice('second', null);
     if (khatma.reminderEnabled2) {
+      const ok = await syncSecondReminder(false, khatma.reminderTime2 ?? '20:00');
+      if (!ok && isNativePlatform()) {
+        setReminderNotice('second', reminderOffFailNotice('التذكير الثاني'));
+        return;
+      }
       onUpdateKhatma((prev) => ({ ...prev, reminderEnabled2: false }));
-      await syncSecondReminder(false, khatma.reminderTime2 ?? '20:00');
       setReminderNotice('second', reminderOffNotice('التذكير الثاني'));
       return;
     }
@@ -236,7 +261,12 @@ export function KhatmaView({
       }
       return;
     }
-    // نسخة الويب: فاحص App.tsx يطلق التذكير الثاني عند وقته.
+    // نسخة الويب: فاحص App.tsx يطلق التذكير الثاني عند وقته —
+    // بشرط إذن الإشعارات، وإلا لا تفعيل كاذباً (3-9).
+    if (!(await ensureWebNotificationPermission())) {
+      setReminderNotice('second', reminderFailNotice('التذكير الثاني'));
+      return;
+    }
     onUpdateKhatma((prev) => ({ ...prev, reminderEnabled2: true }));
     setReminderNotice('second', reminderOnNotice('التذكير الثاني'));
   };
@@ -246,8 +276,12 @@ export function KhatmaView({
   const handleToggleEveningNudge = async () => {
     setReminderNotice('evening', null);
     if (khatma.eveningNudgeEnabled) {
+      const ok = await cancelEveningNudge();
+      if (!ok && isNativePlatform()) {
+        setReminderNotice('evening', reminderOffFailNotice('التذكير المسائي'));
+        return;
+      }
       onUpdateKhatma((prev) => ({ ...prev, eveningNudgeEnabled: false }));
-      await cancelEveningNudge();
       setReminderNotice('evening', reminderOffNotice('التذكير المسائي'));
       return;
     }
@@ -265,6 +299,10 @@ export function KhatmaView({
       } else {
         setReminderNotice('evening', reminderFailNotice('التذكير المسائي'));
       }
+      return;
+    }
+    if (!(await ensureWebNotificationPermission())) {
+      setReminderNotice('evening', reminderFailNotice('التذكير المسائي'));
       return;
     }
     onUpdateKhatma((prev) => ({ ...prev, eveningNudgeEnabled: true }));
@@ -347,15 +385,15 @@ export function KhatmaView({
         {ayahLoading ? (
           <div className="flex items-center justify-center py-8 gap-2 text-xs text-neutral-500">
             <Loader2 className="h-5 w-5 animate-spin text-black dark:text-white" />
-            <span>جارٍ جلب آية اليوم...</span>
+            <span role="status">جارٍ جلب آية اليوم...</span>
           </div>
         ) : ayahError ? (
           <div className="flex flex-col items-center justify-center py-6 gap-3 text-center">
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">{ayahError}</p>
+            <p role="alert" className="text-xs text-neutral-600 dark:text-neutral-400">{ayahError}</p>
             <button
               type="button"
               onClick={() => void loadAyahOfDay()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>إعادة المحاولة</span>
@@ -395,7 +433,10 @@ export function KhatmaView({
               </button>
             </div>
             {shareFeedback && (
-              <p className="mt-2 text-xs font-semibold text-black dark:text-white">
+              <p
+                role="status"
+                className="mt-2 text-xs font-semibold text-black dark:text-white"
+              >
                 {shareFeedback}
               </p>
             )}
@@ -408,7 +449,7 @@ export function KhatmaView({
             <button
               type="button"
               onClick={() => void loadAyahOfDay()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-black"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>إعادة المحاولة</span>
@@ -430,7 +471,7 @@ export function KhatmaView({
             </p>
           </div>
           <span className="text-2xl font-bold tabular-nums text-black dark:text-white">
-            {toArabicDigits(progressPct)}%
+            {toArabicDigits(progressPct)}٪
           </span>
         </div>
 
@@ -487,6 +528,7 @@ export function KhatmaView({
                 <button
                   key={preset}
                   type="button"
+                  aria-pressed={khatma.dailyGoalPages === preset}
                   onClick={() =>
                     onUpdateKhatma((prev) => ({ ...prev, dailyGoalPages: preset }))
                   }
@@ -509,7 +551,7 @@ export function KhatmaView({
                   const val = Math.max(1, Math.min(100, Number(e.target.value) || 1));
                   onUpdateKhatma((prev) => ({ ...prev, dailyGoalPages: val }));
                 }}
-                className="w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold tabular-nums dark:border-neutral-800 dark:bg-black"
+                className="min-h-[40px] w-16 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-center text-xs font-bold tabular-nums dark:border-neutral-800 dark:bg-black"
               />
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
@@ -523,7 +565,7 @@ export function KhatmaView({
           <button
             type="button"
             onClick={() => setConfirmResetOpen(true)}
-            className="text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+            className="inline-flex min-h-[40px] items-center px-2 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
           >
             إعادة ضبط سجل الختمة
           </button>
@@ -537,6 +579,7 @@ export function KhatmaView({
           onClick={() => setConfirmResetOpen(false)}
         >
           <div
+            ref={confirmResetDialogRef}
             role="dialog"
             aria-modal="true"
             aria-label="تأكيد إعادة ضبط سجل الختمة"
@@ -655,7 +698,7 @@ export function KhatmaView({
               <button
                 type="button"
                 onClick={() => onUpdateKhatma((prev) => clearKhatmaPlan(prev))}
-                className="text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
+                className="inline-flex min-h-[40px] items-center px-2 text-xs font-medium text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white"
               >
                 إلغاء الخطة
               </button>
@@ -673,7 +716,7 @@ export function KhatmaView({
           </h2>
           <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
             {streak.current > 0
-              ? `سلسلة القراءة: ${daysLabel(streak.current)} متتالية · أطول سلسلة: ${daysLabel(streak.longest)}`
+              ? `سلسلة القراءة: ${daysLabel(streak.current)} ${streak.current === 1 ? 'متتالٍ' : streak.current === 2 ? 'متتاليان' : 'متتالية'} · أطول سلسلة: ${daysLabel(streak.longest)}`
               : 'لا سلسلة بعد — اقرأ صفحة اليوم لتبدأ سلسلتك'}
           </p>
         </div>
@@ -696,13 +739,17 @@ export function KhatmaView({
                     ? 'border-transparent bg-black text-white dark:bg-white dark:text-black'
                     : j.status === 'partial'
                       ? 'border-neutral-500 bg-neutral-100 text-black dark:border-neutral-400 dark:bg-neutral-900 dark:text-white'
-                      : 'border-neutral-200 text-neutral-500 dark:border-neutral-800 dark:text-neutral-400'
+                      : 'border-neutral-200 text-neutral-600 dark:border-neutral-800 dark:text-neutral-300'
                 }`}
               >
                 <span className="block text-xs font-bold tabular-nums">
                   الجزء {toArabicDigits(j.juz)}
                 </span>
-                <span className="mt-0.5 block text-[11px] tabular-nums opacity-70">
+                <span
+                  className={`mt-0.5 block text-[11px] tabular-nums ${
+                    j.status === 'not-started' ? '' : 'opacity-70'
+                  }`}
+                >
                   {label}
                 </span>
               </button>
@@ -758,8 +805,24 @@ export function KhatmaView({
               onChange={(e) => {
                 const next = e.target.value;
                 onUpdateKhatma((prev) => ({ ...prev, reminderTime: next }));
-                // إعادة جدولة التذكير فوراً بالوقت الجديد إن كان مفعّلاً
-                if (khatma.reminderEnabled) void syncWirdReminder(true, next);
+                // إعادة جدولة التذكير فوراً بالوقت الجديد إن كان
+                // مفعّلاً — نتيجتها لا تُهمل (3-9): إعادة الجدولة
+                // تلغي القديم أولاً، ففشلها يعني لا تذكير مجدولاً
+                // ولا واجهة «مفعّل» كاذبة.
+                if (khatma.reminderEnabled && isNativePlatform()) {
+                  void syncWirdReminder(true, next).then((ok) => {
+                    if (!ok) {
+                      onUpdateKhatma((prev) => ({
+                        ...prev,
+                        reminderEnabled: false,
+                      }));
+                      setReminderNotice(
+                        'daily',
+                        reminderFailNotice('تذكير الورد اليومي')
+                      );
+                    }
+                  });
+                }
               }}
               className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
             />
@@ -787,12 +850,18 @@ export function KhatmaView({
         </div>
 
         {reminderNotices.daily && (
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p
+            role="status"
+            className="text-xs text-neutral-600 dark:text-neutral-400"
+          >
             {reminderNotices.daily}
           </p>
         )}
         {reminderNotices.test && (
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p
+            role="status"
+            className="text-xs text-neutral-600 dark:text-neutral-400"
+          >
             {reminderNotices.test}
           </p>
         )}
@@ -842,7 +911,20 @@ export function KhatmaView({
                     onChange={(e) => {
                       const next = e.target.value;
                       onUpdateKhatma((prev) => ({ ...prev, reminderTime2: next }));
-                      if (khatma.reminderEnabled2) void syncSecondReminder(true, next);
+                      if (khatma.reminderEnabled2 && isNativePlatform()) {
+                        void syncSecondReminder(true, next).then((ok) => {
+                          if (!ok) {
+                            onUpdateKhatma((prev) => ({
+                              ...prev,
+                              reminderEnabled2: false,
+                            }));
+                            setReminderNotice(
+                              'second',
+                              reminderFailNotice('التذكير الثاني')
+                            );
+                          }
+                        });
+                      }
                     }}
                     className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
                   />
@@ -861,7 +943,10 @@ export function KhatmaView({
               </div>
 
               {reminderNotices.second && (
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                <p
+                  role="status"
+                  className="text-xs text-neutral-600 dark:text-neutral-400"
+                >
                   {reminderNotices.second}
                 </p>
               )}
@@ -886,8 +971,21 @@ export function KhatmaView({
                     onChange={(e) => {
                       const next = e.target.value;
                       onUpdateKhatma((prev) => ({ ...prev, eveningNudgeTime: next }));
-                      if (khatma.eveningNudgeEnabled) {
-                        void scheduleEveningNudge(next, pagesReadToday);
+                      if (khatma.eveningNudgeEnabled && isNativePlatform()) {
+                        void scheduleEveningNudge(next, pagesReadToday).then(
+                          (ok) => {
+                            if (!ok) {
+                              onUpdateKhatma((prev) => ({
+                                ...prev,
+                                eveningNudgeEnabled: false,
+                              }));
+                              setReminderNotice(
+                                'evening',
+                                reminderFailNotice('التذكير المسائي')
+                              );
+                            }
+                          }
+                        );
                       }
                     }}
                     className="min-h-[40px] rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold tabular-nums dark:border-neutral-800 dark:bg-black"
@@ -906,7 +1004,10 @@ export function KhatmaView({
                 </div>
               </div>
               {reminderNotices.evening && (
-                <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                <p
+                  role="status"
+                  className="text-xs text-neutral-600 dark:text-neutral-400"
+                >
                   {reminderNotices.evening}
                 </p>
               )}

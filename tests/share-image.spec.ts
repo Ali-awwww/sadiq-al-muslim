@@ -239,6 +239,38 @@ describe('shareAyahAsImage', () => {
     expect(fillStylesUsed.some((s) => s === '#141c18' || s === '#000000')).toBe(true);
   });
 
+  it('(round3 3-15) cancelling the share sheet does NOT download the file', async () => {
+    const abort = new Error('cancelled');
+    abort.name = 'AbortError';
+    shareMock.mockRejectedValue(abort);
+
+    await shareAyahAsImage({
+      ayahText: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',
+      surahName: 'الفاتحة',
+      ayahNumber: 2,
+      darkMode: false,
+    });
+
+    expect(shareMock).toHaveBeenCalledTimes(1);
+    expect(createdAnchors).toHaveLength(0);
+  });
+
+  it('(round3 4-12) diacritised «سُورَةُ ٱلْفَاتِحَةِ» is not duplicated', async () => {
+    await shareAyahAsImage({
+      ayahText: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',
+      surahName: 'سُورَةُ ٱلْفَاتِحَةِ',
+      ayahNumber: 2,
+      darkMode: false,
+    });
+
+    expect(filledTexts.some((t) => t.includes('سورة سُورَةُ'))).toBe(false);
+    expect(
+      filledTexts.some((t) => t === 'سورة ٱلْفَاتِحَةِ · الآية ٢')
+    ).toBe(true);
+    const sharePayload = shareMock.mock.calls[shareMock.mock.calls.length - 1][0];
+    expect(sharePayload.text).toBe('سورة ٱلْفَاتِحَةِ · الآية ٢');
+  });
+
   it('does not duplicate "سورة" when surahName already starts with "سورة"', async () => {
     await shareAyahAsImage({
       ayahText: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',

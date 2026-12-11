@@ -10,6 +10,9 @@ export function toArabicDigits(num: number | string): string {
  * صيغة عدد عربية صحيحة: ١ مفرد، ٢ مثنى، ٣-١٠ جمع، ١١+ مفرد منصوب.
  * one/two عبارتان كاملتان («آية واحدة»/«آيتان»)، وfew/many اسم
  * المعدود وحده («آيات»/«آية») ويُسبق بالرقم عربياً.
+ * (الجولة ٣، 2-2) فوق ١٠٠ تتبع الصيغة آخر رقمين: «١٠٩ آيات»
+ * و«٦٠٤ صفحات» و«١١٠ آيات» جمع، بينما «١٠٠ آية» و«١٠١ آية»
+ * و«١١١ آية» مفرد منصوب — فالمفرد/المثنى للعددين ١ و٢ وحدهما.
  */
 export function countLabel(
   n: number,
@@ -20,7 +23,8 @@ export function countLabel(
 ): string {
   if (n === 1) return one;
   if (n === 2) return two;
-  if (n >= 3 && n <= 10) return `${toArabicDigits(n)} ${few}`;
+  const lastTwo = Math.abs(Math.trunc(n)) % 100;
+  if (lastTwo >= 3 && lastTwo <= 10) return `${toArabicDigits(n)} ${few}`;
   return `${toArabicDigits(n)} ${many}`;
 }
 
@@ -35,9 +39,39 @@ export const secondsLabel = (n: number): string =>
 export const timesLabel = (n: number): string =>
   countLabel(n, 'مرة واحدة', 'مرتان', 'مرات', 'مرة');
 
-/** اسم السورة بلا بادئة «سورة» حتى لا يتكرر في «سورة سورة البقرة». */
+/**
+ * اسم السورة بلا بادئة «سورة» حتى لا يتكرر في «سورة سورة البقرة».
+ * (الجولة ٣، 4-12) أسماء المصدر مشكّلة («سُورَةُ ٱلْفَاتِحَةِ»)
+ * فتُنزع البادئة بكل صيغ تشكيلها (وأيضاً «سوره»)، لا غير المشكّلة فقط.
+ */
 export function cleanSurahName(name: string): string {
-  return (name ?? '').replace(/^سورة\s+/, '').trim();
+  const diacritics = '[\\u064B-\\u065F\\u0670]*';
+  const prefix = new RegExp(
+    `^\\s*س${diacritics}و${diacritics}ر${diacritics}[ةه]${diacritics}\\s+`
+  );
+  return (name ?? '').replace(prefix, '').trim();
+}
+
+/**
+ * تطبيع نص عربي للبحث (الجولة ٣، 4-13): ينزع التشكيل وعلامات
+ * الضبط القرآنية والتطويل، ويوحّد الألفات (آ أ إ ٱ ← ا) والهمزات
+ * (ؤ ← و، ئ ← ي، وتُحذف الهمزة المفردة ء) والياء/الألف المقصورة
+ * (ى ← ي) والتاء المربوطة (ة ← ه)، فيطابق بحث المستخدم غير
+ * المشكّل («البقرة») الاسم المشكّل من المصدر («ٱلْبَقَرَةِ»).
+ * يُطبَّق على طرفي المقارنة (نص البحث والاسم) لا على طرف واحد.
+ */
+export function normalizeArabicSearch(text: string): string {
+  return (text ?? '')
+    .replace(/[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u0610-\u061A]/g, '')
+    .replace(/[آأإٱ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/[ئىی]/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/ء/g, '')
+    .replace(/ک/g, 'ك')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 /**

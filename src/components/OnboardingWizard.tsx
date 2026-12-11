@@ -7,6 +7,7 @@ import {
   ONBOARDING_STEPS,
   type OnboardingStep,
 } from '../lib/onboarding';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { toArabicDigits } from '../lib/arabic';
 import type { Reciter, ThemeMode } from '../types/quran';
 
@@ -106,8 +107,14 @@ export function OnboardingWizard({
     else onDone(choices);
   };
 
+  // إدارة تركيز النافذة (4-1): المعالج مفتوح ما دام مركّباً،
+  // وEscape بمثابة «تخطي» المتاح في كل خطوة.
+  const dialogRef = useDialogFocus(true, onSkip);
+
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"

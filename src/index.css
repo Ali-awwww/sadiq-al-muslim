@@ -70,3 +70,110 @@ html.dark .mushaf-page-surface {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * شريط تقدم التلاوة (الجولة ٣، 4-7): هدف لمس ≥٢٤px (ارتفاع
+ * العنصر) مع شريط مرئي رفيع ٤px ومقبض مرئي ١٨px — كان
+ * appearance-none بلا تنسيق مقبض وبارتفاع ٤px فقط.
+ * التعبئة من اليمين (RTL) عبر --sadiq-progress من MiniPlayer.
+ */
+.sadiq-progress {
+  -webkit-appearance: none;
+  appearance: none;
+  direction: rtl;
+  background: transparent;
+  height: 24px;
+  min-height: 24px;
+}
+
+.sadiq-progress::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to left,
+    #000000 var(--sadiq-progress, 0%),
+    #e5e5e5 var(--sadiq-progress, 0%)
+  );
+}
+
+html.dark .sadiq-progress::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    to left,
+    #ffffff var(--sadiq-progress, 0%),
+    #262626 var(--sadiq-progress, 0%)
+  );
+}
+
+.sadiq-progress::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 9999px;
+  background: #000000;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+html.dark .sadiq-progress::-webkit-slider-thumb {
+  background: #ffffff;
+  border-color: #000000;
+}
+
+.sadiq-progress::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: #e5e5e5;
+}
+
+html.dark .sadiq-progress::-moz-range-track {
+  background: #262626;
+}
+
+.sadiq-progress::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: #000000;
+}
+
+html.dark .sadiq-progress::-moz-range-progress {
+  background: #ffffff;
+}
+
+.sadiq-progress::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #000000;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+html.dark .sadiq-progress::-moz-range-thumb {
+  background: #ffffff;
+  border-color: #000000;
+}
+
+.sadiq-progress:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/*
+ * تقليل الحركة (الجولة ٣، 4-20): اختيار النظام يُحترم — تُخفَّف
+ * الانتقالات والحركات (تقليب الصفحات، الدوران، التكبير) إلى
+ * شبه فورية بدل تجاهل التفضيل.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
