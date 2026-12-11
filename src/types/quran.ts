@@ -1,6 +1,6 @@
 export type AppTab = 'mushaf' | 'reciters' | 'understanding' | 'khatma' | 'settings';
 
-export type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemeMode = 'light' | 'sepia' | 'dark' | 'system';
 
 export interface SurahReference {
   number: number;
@@ -149,8 +149,13 @@ export interface AppSettings {
   /** حجم خط جسم التفسير px (16..26) — غيابه يعني الافتراضي 19،
    *  فيبقى إعداد/نسخة قديمة صالحة كما هي. */
   tafsirFontSize?: number;
-  /** خط آيات المصحف المختار (معرّف من QURAN_FONTS: kfgqpc
-   *  خط المجمع، amiri-quran، scheherazade، lateef) — غيابه
-   *  يعني الافتراضي kfgqpc، فيبقى إعداد/نسخة قديمة صالحة. */
+  /** خط آيات المصحف المختار (معرّف من QURAN_FONTS) — غيابه
+   *  يعني أن المستخدم لم يختر بنفسه فيسري الافتراضي
+   *  (DigitalKhatt New Madina)، فيبقى إعداد/نسخة قديمة
+   *  صالحة كما هي. */
   quranFontId?: string;
+  /** علم اختيار صريح للخط: يُضبط عند اختيار المستخدم خطاً
+   *  بنفسه (إعدادات أو وصول سريع) فلا يغيّره أي افتراضي
+   *  لاحق — ولو اختار خط المجمع نفسه. */
+  quranFontChosen?: boolean;
 }

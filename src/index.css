@@ -171,17 +171,119 @@
 /*
  * عائلة خط الآيات تأتي من متغير --quran-font-family الذي
  * ينشره App بحسب اختيار المستخدم في الإعدادات؛ القيمة
- * الاحتياطية هنا خط المجمع الافتراضي قبل أول نشر.
+ * الاحتياطية هنا الافتراضي الحالي DigitalKhatt New Madina
+ * قبل أول نشر.
  */
 .font-quran {
   font-family: var(
     --quran-font-family,
-    'KFGQPC HAFS Uthmanic Script',
+    'DigitalKhatt New Madina',
     'Amiri Quran',
     'Amiri',
     Georgia,
     serif
   );
+}
+
+/*
+ * الثيم الورقي (سيبيا) الصريح بجانب الفاتح والداكن (توصية
+ * المقارنة المرجعية 2026-12-11، على طريقة Quran.com): يشمل
+ * سطح القراءة النصية وورقة الآية. ألوان مقروءة بتباين عالٍ:
+ * نص بني داكن #3b2a17 على ورق #f3e9d2 للقراءة، وورقة أفتح
+ * #fbf3df بالنص نفسه — نسبة التباين فوق 10:1 في الحالين
+ * (مفحوصة باختبار يحسبها من هذه القيم نفسها).
+ */
+html.sepia body {
+  background-color: #f3e9d2;
+  color: #3b2a17;
+}
+
+html.sepia .reading-surface {
+  background-color: #f3e9d2;
+  color: #3b2a17;
+}
+
+html.sepia .ayah-sheet {
+  background-color: #fbf3df;
+  color: #3b2a17;
+}
+
+/*
+ * روح مرجع علي للوضع النصي (لقطة 2026-12-11): علامة نهاية
+ * آية ذهبية مزخرفة، وترويسة سورة بإطار ذهبي — تصميم خاص بنا
+ * بروح مشابهة، لا أصول منسوخة من التطبيق الآخر. العلامة
+ * ميدالية بحلقتين ذهبيتين ونقطتين جانبيتين، والترويسة إطار
+ * مزدوج بمعينات زوايا.
+ */
+.ayah-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  border-radius: 9999px;
+  border: 1.5px solid #b8860b;
+  outline: 1px solid rgba(184, 134, 11, 0.55);
+  outline-offset: 1.5px;
+  background:
+    radial-gradient(circle at center, #fdf6dd 0%, #f7e8bd 78%, #eed9a0 100%);
+  color: #7c5a08;
+  padding: 0.14em 0.34em;
+  font-size: 0.52em;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+html.dark .ayah-marker {
+  border-color: #d4a017;
+  outline-color: rgba(212, 160, 23, 0.5);
+  background:
+    radial-gradient(circle at center, #3a2f14 0%, #2c230e 78%, #241c0a 100%);
+  color: #f0c75e;
+}
+
+.surah-banner {
+  position: relative;
+  border: 1.5px solid #b8860b;
+  outline: 1px solid rgba(184, 134, 11, 0.55);
+  outline-offset: 3px;
+  border-radius: 0.75rem;
+  background:
+    linear-gradient(90deg, rgba(184, 134, 11, 0.16), rgba(253, 246, 221, 0.65) 18%, rgba(253, 246, 221, 0.65) 82%, rgba(184, 134, 11, 0.16));
+}
+
+.surah-banner::before,
+.surah-banner::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: #b8860b;
+  transform: translateY(-50%) rotate(45deg);
+  box-shadow:
+    0 0 0 3px rgba(184, 134, 11, 0.25),
+    0 0 0 5px rgba(184, 134, 11, 0.12);
+}
+
+.surah-banner::before {
+  inset-inline-start: 0.9rem;
+}
+
+.surah-banner::after {
+  inset-inline-end: 0.9rem;
+}
+
+html.dark .surah-banner {
+  border-color: #d4a017;
+  outline-color: rgba(212, 160, 23, 0.5);
+  background:
+    linear-gradient(90deg, rgba(212, 160, 23, 0.18), rgba(44, 35, 14, 0.65) 18%, rgba(44, 35, 14, 0.65) 82%, rgba(212, 160, 23, 0.18));
+}
+
+html.dark .surah-banner::before,
+html.dark .surah-banner::after {
+  background: #d4a017;
 }
 
 .font-ui {

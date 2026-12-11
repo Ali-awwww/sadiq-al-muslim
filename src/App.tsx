@@ -12,7 +12,7 @@ import { AudioProvider } from './context/AudioContext';
 import { notifyStorageSaveFailed, useLocalStorage } from './hooks/useLocalStorage';
 import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString, userErrorMessage } from './lib/arabic';
-import { DEFAULT_QURAN_FONT_ID, resolveQuranFont } from './lib/quranFonts';
+import { resolveSettingsQuranFont } from './lib/quranFonts';
 import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
 import {
   cancelEveningNudge,
@@ -41,7 +41,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   tajweedEnabled: false,
   tafsirBookId: 14,
   tafsirFontSize: 19,
-  quranFontId: DEFAULT_QURAN_FONT_ID,
+  // لا quranFontId هنا عمداً: غيابه يعني أن المستخدم لم يختر
+  // خطاً بنفسه فيسري الافتراضي الحالي (DigitalKhatt New
+  // Madina) دون أن يُكتب في إعداداته كأنه اختيار صريح.
 };
 
 const DEFAULT_KHATMA: KhatmaState = {
@@ -71,7 +73,10 @@ const isOptionalFiniteNumber = (v: unknown) => v === undefined || isFiniteNumber
 function isValidSettings(v: unknown): boolean {
   return (
     isRecord(v) &&
-    (v.theme === 'light' || v.theme === 'dark' || v.theme === 'system') &&
+    (v.theme === 'light' ||
+      v.theme === 'sepia' ||
+      v.theme === 'dark' ||
+      v.theme === 'system') &&
     isFiniteNumber(v.fontSize) &&
     isFiniteNumber(v.defaultReciterId) &&
     isOptionalBoolean(v.tajweedEnabled) &&
@@ -81,7 +86,8 @@ function isValidSettings(v: unknown): boolean {
     isOptionalBoolean(v.spreadEnabled) &&
     isOptionalFiniteNumber(v.tafsirBookId) &&
     isOptionalFiniteNumber(v.tafsirFontSize) &&
-    isOptionalString(v.quranFontId)
+    isOptionalString(v.quranFontId) &&
+    isOptionalBoolean(v.quranFontChosen)
   );
 }
 
@@ -226,29 +232,38 @@ function AppShell() {
 
   const isDark = useMemo(() => {
     if (settings.theme === 'dark') return true;
-    if (settings.theme === 'light') return false;
+    if (settings.theme === 'light' || settings.theme === 'sepia') return false;
     return systemPrefersDark;
   }, [settings.theme, systemPrefersDark]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
+    // الثيم الورقي (سيبيا) صريح بجانب الفاتح والداكن — صنف
+    // على الجذر تقرأه أسطح القراءة وورقة الآية في index.css.
+    document.documentElement.classList.toggle(
+      'sepia',
+      settings.theme === 'sepia'
+    );
     // theme-color يطابق المظهر الفعلي (4-18).
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', isDark ? '#000000' : '#ffffff');
-  }, [isDark]);
+      ?.setAttribute(
+        'content',
+        isDark ? '#000000' : settings.theme === 'sepia' ? '#f3e9d2' : '#ffffff'
+      );
+  }, [isDark, settings.theme]);
 
   // خط الآيات المختار يسري فوراً على كل مواضع الآيات عبر
   // متغير CSS يقرأه .font-quran واقتباسات التفسير — معرّف
   // مجهول (نسخة أحدث) يحلّه resolveQuranFont للافتراضي.
+  const quranFont = resolveSettingsQuranFont(settings);
   useEffect(() => {
-    const font = resolveQuranFont(settings.quranFontId);
     document.documentElement.style.setProperty(
       '--quran-font-family',
-      font.family
+      quranFont.family
     );
-    document.documentElement.dataset.quranFont = font.id;
-  }, [settings.quranFontId]);
+    document.documentElement.dataset.quranFont = quranFont.id;
+  }, [quranFont]);
 
   // عنوان المستند يتبع التبويب الحالي (4-10).
   useEffect(() => {
@@ -632,7 +647,17 @@ function AppShell() {
           pageZoom={pageZoom}
           onChangePageZoom={setPageZoom}
           fontSize={settings.fontSize}
-          quranFontId={settings.quranFontId}
+          quranFontId={quranFont.id}
+          onChangeQuranFont={(id) =>
+            setSettings((prev) => ({
+              ...prev,
+              quranFontId: id,
+              quranFontChosen: true,
+            }))
+          }
+          onChangeFontSize={(size) =>
+            setSettings((prev) => ({ ...prev, fontSize: size }))
+          }
           isDark={isDark}
           onToggleDark={handleToggleDarkQuick}
           tafsirBookId={settings.tafsirBookId}

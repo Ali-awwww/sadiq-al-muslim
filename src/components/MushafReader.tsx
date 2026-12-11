@@ -90,6 +90,10 @@ interface MushafReaderProps {
   /** خط الآيات المختار من الإعدادات — يُمرَّر للوضع النصي
    * لضبط معامل الحجم وارتفاع السطر بحسب الخط. */
   quranFontId?: string;
+  /** وصول سريع للخط والحجم من داخل الوضع النصي — يُحفظ
+   * في الإعدادات بالآلية نفسها دون مغادرة القراءة. */
+  onChangeQuranFont?: (id: string) => void;
+  onChangeFontSize?: (size: number) => void;
   isDark: boolean;
   onToggleDark: () => void;
   /** كتاب التفسير المختار من الإعدادات — يُمرَّر إلى ورقة
@@ -132,6 +136,8 @@ export function MushafReader({
   onChangePageZoom,
   fontSize,
   quranFontId,
+  onChangeQuranFont,
+  onChangeFontSize,
   isDark,
   onToggleDark,
   tafsirBookId,
@@ -1371,6 +1377,8 @@ export function MushafReader({
           textSizePercent={effectiveZoom}
           baseFontSizePx={fontSize}
           quranFontId={quranFontId}
+          onChangeQuranFont={onChangeQuranFont}
+          onChangeFontSize={onChangeFontSize}
           tafsirBookId={tafsirBookId}
           tafsirFontSize={tafsirFontSize}
           onChangeTafsirFontSize={onChangeTafsirFontSize}

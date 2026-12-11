@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Loader2, RotateCcw, X } from 'lucide-react';
+import { Check, Image as ImageIcon, Loader2, RotateCcw, Type, X } from 'lucide-react';
 import {
   fetchSurahUthmani,
   fetchTafsirByAyah,
@@ -13,7 +13,7 @@ import {
   useTafsirFontSize,
 } from './TafsirBody';
 import { shareAyahAsImage } from '../lib/shareImage';
-import { resolveQuranFont } from '../lib/quranFonts';
+import { QURAN_FONTS, resolveQuranFont } from '../lib/quranFonts';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   ayahsLabel,
@@ -45,6 +45,11 @@ interface TextReaderProps {
   /** خط الآيات المختار من الإعدادات — معامل حجمه وارتفاع
    * سطره يضبطان النص المتدفق وآية الورقة. */
   quranFontId?: string;
+  /** وصول سريع للخط والحجم من داخل القراءة النصية دون
+   * مغادرتها (توصية المقارنة المرجعية) — التفعيل فوري
+   * والحفظ في الإعدادات بالآلية القائمة عبر الأب. */
+  onChangeQuranFont?: (id: string) => void;
+  onChangeFontSize?: (size: number) => void;
   /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
    * ورقة التفسير تعرض الكتاب نفسه المختار في كل موضع. */
   tafsirBookId?: number;
@@ -83,8 +88,9 @@ interface VisibleInfo {
 /** Small ornate medallion holding the ayah number inside it, flowing inline
  *  with the text like the printed Mushaf — a bordered pill, the digits
  *  centred inside it, no margins, so the text flows continuously. */
-const AYAH_MARKER_CLASS =
-  'whitespace-nowrap rounded-full border border-amber-700/70 bg-amber-500/10 px-[0.32em] py-[0.06em] align-middle text-[0.6em] font-bold leading-none text-amber-700 dark:border-amber-400/70 dark:bg-amber-400/10 dark:text-amber-400';
+// علامة نهاية آية ذهبية مزخرفة بروح مرجع علي (لقطة
+// 2026-12-11) — ميدالية بحلقتين في index.css، تصميمنا الخاص.
+const AYAH_MARKER_CLASS = 'ayah-marker';
 
 /** «الحزب ٣» / «الحزب ٣ · ربع الحزب» / «… · نصف الحزب» / «… · ثلاثة أرباع الحزب» */
 function hizbLabel(hizbQuarter?: number): string | null {
@@ -117,6 +123,8 @@ export function TextReader({
   textSizePercent,
   baseFontSizePx = 30,
   quranFontId,
+  onChangeQuranFont,
+  onChangeFontSize,
   tafsirBookId,
   tafsirFontSize,
   onChangeTafsirFontSize,
@@ -162,6 +170,11 @@ export function TextReader({
   // أو نقر المقبض؛ السحب لأسفل من النصف يغلقها. إدارة التركيز
   // وEscape في useDialogFocus لا تتأثر — المقبض زر داخل الحوار.
   const [sheetSnap, setSheetSnap] = useState<'half' | 'full'>('half');
+  // ورقة الوصول السريع للخط والحجم داخل القراءة النصية.
+  const [fontSheetOpen, setFontSheetOpen] = useState(false);
+  const fontSheetRef = useDialogFocus(fontSheetOpen, () =>
+    setFontSheetOpen(false)
+  );
   const sheetDragRef = useRef<{ startY: number; moved: boolean } | null>(
     null
   );
@@ -578,7 +591,7 @@ export function TextReader({
       : cleanAyahText(ayah.text);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#FAF6EC] text-neutral-900 dark:bg-[#16130e] dark:text-neutral-100">
+    <div className="reading-surface relative h-full w-full overflow-hidden bg-[#FAF6EC] text-neutral-900 dark:bg-[#16130e] dark:text-neutral-100">
       <div
         ref={scrollRef}
         onClick={handleContainerClick}
@@ -620,7 +633,7 @@ export function TextReader({
           </div>
         ) : surahData ? (
           <div
-            className="mx-auto w-full max-w-2xl px-5 pt-6"
+            className="mx-auto w-full max-w-2xl px-5 pt-16"
             style={{
               // (الجولة ٤، 3-7) ارتفاع المشغّل متغير (سطور حالة
               // ولوحات وخط كبير) — الإزاحات مربوطة بمتغير CSS
@@ -632,8 +645,8 @@ export function TextReader({
             }}
           >
             {/* Surah header */}
-            <div className="mb-6 rounded-2xl border border-amber-900/20 bg-amber-100/50 px-4 py-3 text-center dark:border-amber-200/20 dark:bg-amber-200/10">
-              <div className="font-quran text-xl font-bold">{surahName}</div>
+            <div className="surah-banner mb-6 px-10 py-3 text-center">
+              <div className="font-quran text-2xl font-bold">{surahName}</div>
               <div className="mt-1 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
                 {revelationLabel ? `${revelationLabel} · ` : ''}
                 {ayahsLabel(surahData.numberOfAyahs)}
@@ -644,7 +657,7 @@ export function TextReader({
             {showBasmalaLine && (
               <p
                 className="font-quran mb-6 text-center"
-                style={{ fontSize: Math.round(fontSizePx * 1.05) }}
+                style={{ fontSize: Math.round(fontSizePx * 1.15) }}
               >
                 {BASMALA_UTHMANI}
               </p>
@@ -768,7 +781,7 @@ export function TextReader({
             height: sheetSnap === 'full' ? '92%' : undefined,
             maxHeight: sheetSnap === 'full' ? '92%' : '62%',
           }}
-          className="absolute inset-x-0 z-30 flex flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl transition-[height,max-height] duration-300 dark:border-neutral-700 dark:bg-[#16130e]"
+          className="ayah-sheet absolute inset-x-0 z-30 flex flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl transition-[height,max-height] duration-300 dark:border-neutral-700 dark:bg-[#16130e]"
         >
           {/* مقبض السحب: نقاط توقف نصف/كاملة — سحب أو نقر،
               والسحب لأسفل من النصف يغلق. زر حقيقي بلوحة
@@ -924,6 +937,179 @@ export function TextReader({
                 لا يتوفر نص تفسير لهذه الآية.
               </p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* شريط علوي بروح مرجع علي: اسم السورة والجزء ورقم
+          الصفحة في حبوب ورقية ذهبية الإطار، يحدّثه موضع
+          القراءة الظاهر — بلا لمس حتى لا يعيق القراءة،
+          وشريط تحكم المصحف يغطيه عند ظهوره بالنقر. */}
+      <div
+        dir="rtl"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 px-3 pt-3"
+      >
+        <span className="rounded-full border border-amber-700/40 bg-[#F7ECD2]/95 px-3 py-1 text-xs font-bold text-amber-900 shadow-sm dark:border-amber-400/40 dark:bg-black/80 dark:text-amber-200">
+          {cleanSurahName(surahName)}
+        </span>
+        {visibleInfo?.hizbQuarter ? (
+          <span className="rounded-full border border-amber-700/40 bg-[#F7ECD2]/95 px-3 py-1 text-xs font-bold text-amber-900 shadow-sm dark:border-amber-400/40 dark:bg-black/80 dark:text-amber-200">
+            الجزء {toArabicDigits(Math.ceil(visibleInfo.hizbQuarter / 8))}
+          </span>
+        ) : (
+          <span />
+        )}
+        {visibleInfo ? (
+          <span className="rounded-full border border-amber-700/40 bg-[#F7ECD2]/95 px-3 py-1 text-xs font-bold tabular-nums text-amber-900 shadow-sm dark:border-amber-400/40 dark:bg-black/80 dark:text-amber-200">
+            {toArabicDigits(visibleInfo.page)}
+          </span>
+        ) : (
+          <span />
+        )}
+      </div>
+
+      {/* وصول سريع للخط والحجم دون مغادرة القراءة (توصية
+          المقارنة المرجعية): زر عائم يفتح ورقة صغيرة بالخطوط
+          وعيناتها وتحكم الحجم، والتفعيل فوري على النص خلفها. */}
+      {onChangeQuranFont && onChangeFontSize && !selectedAyah && (
+        <button
+          type="button"
+          aria-label="الخط والحجم"
+          aria-haspopup="dialog"
+          aria-expanded={fontSheetOpen}
+          onClick={(e) => {
+            e.stopPropagation();
+            setFontSheetOpen(true);
+          }}
+          style={{
+            bottom: hasActiveAudio
+              ? 'calc(var(--sadiq-player-height, 124px) + 64px)'
+              : 64,
+          }}
+          className="absolute left-3 z-20 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-neutral-300/70 bg-white/90 px-4 text-xs font-bold text-neutral-800 shadow-lg backdrop-blur dark:border-neutral-700 dark:bg-black/85 dark:text-neutral-100"
+        >
+          <Type className="h-4 w-4" />
+          <span>الخط والحجم</span>
+        </button>
+      )}
+
+      {fontSheetOpen && onChangeQuranFont && onChangeFontSize && (
+        <div
+          className="absolute inset-0 z-40 flex items-end justify-center bg-black/50"
+          onClick={() => setFontSheetOpen(false)}
+        >
+          <div
+            ref={fontSheetRef}
+            tabIndex={-1}
+            dir="rtl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="الخط والحجم"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              bottom: hasActiveAudio
+                ? 'var(--sadiq-player-height, 136px)'
+                : 0,
+            }}
+            className="ayah-sheet absolute inset-x-0 flex max-h-[75%] flex-col overflow-hidden rounded-t-3xl border-t border-neutral-300/70 bg-[#FAF6EC] shadow-2xl dark:border-neutral-700 dark:bg-[#16130e]"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-neutral-300/50 px-4 py-2 dark:border-neutral-700/60">
+              <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+                الخط والحجم
+              </div>
+              <button
+                type="button"
+                aria-label="إغلاق الخط والحجم"
+                onClick={() => setFontSheetOpen(false)}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3 px-4 py-3">
+              <button
+                type="button"
+                aria-label="تصغير حجم الخط"
+                onClick={() =>
+                  onChangeFontSize(Math.max(18, baseFontSizePx - 2))
+                }
+                className="flex h-10 min-w-12 items-center justify-center rounded-xl border border-neutral-300 px-2 text-xs font-bold dark:border-neutral-700"
+              >
+                تصغير
+              </button>
+              <input
+                type="range"
+                aria-label="حجم خط المصحف"
+                aria-valuetext={`${toArabicDigits(baseFontSizePx)} بكسل`}
+                min={18}
+                max={38}
+                step={1}
+                value={baseFontSizePx}
+                onChange={(e) => onChangeFontSize(Number(e.target.value))}
+                className="flex-1 accent-black dark:accent-white"
+              />
+              <span className="text-xs font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
+                {toArabicDigits(baseFontSizePx)} بكسل
+              </span>
+              <button
+                type="button"
+                aria-label="تكبير حجم الخط"
+                onClick={() =>
+                  onChangeFontSize(Math.min(38, baseFontSizePx + 2))
+                }
+                className="flex h-10 min-w-12 items-center justify-center rounded-xl border border-neutral-300 px-2 text-xs font-bold dark:border-neutral-700"
+              >
+                تكبير
+              </button>
+            </div>
+
+            <div
+              className="space-y-2 overflow-y-auto px-4 pb-6"
+              role="group"
+              aria-label="اختيار خط المصحف"
+            >
+              {QURAN_FONTS.map((font) => {
+                const selected = quranFont.id === font.id;
+                return (
+                  <button
+                    key={font.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onChangeQuranFont(font.id)}
+                    className="flex w-full min-h-[48px] items-center justify-between gap-3 rounded-xl border border-neutral-300/70 px-4 py-3 text-start dark:border-neutral-700"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                        {font.name}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="mt-1 block text-neutral-900 dark:text-neutral-100"
+                        style={{
+                          fontFamily: font.family,
+                          fontSize: Math.round(24 * font.sizeScale),
+                          lineHeight: font.lineHeight,
+                        }}
+                      >
+                        ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًۭى
+                        لِّلْمُتَّقِينَ
+                      </span>
+                    </span>
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                        selected
+                          ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                          : 'border-neutral-300 dark:border-neutral-700'
+                      }`}
+                    >
+                      {selected && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

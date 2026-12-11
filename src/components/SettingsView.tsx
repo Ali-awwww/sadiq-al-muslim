@@ -10,7 +10,7 @@ import {
   TAFSIR_BOOKS,
 } from '../lib/api';
 import { toArabicDigits, userErrorMessage } from '../lib/arabic';
-import { QURAN_FONTS, resolveQuranFont } from '../lib/quranFonts';
+import { QURAN_FONTS, resolveSettingsQuranFont } from '../lib/quranFonts';
 import {
   buildBackupJson,
   parseBackupJson,
@@ -201,10 +201,11 @@ export function SettingsView({
       {/* Theme Selector */}
       <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 space-y-3">
         <h2 className="text-sm font-bold text-black dark:text-white">المظهر</h2>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {(
             [
               { id: 'light', label: 'فاتح' },
+              { id: 'sepia', label: 'ورقي' },
               { id: 'dark', label: 'داكن' },
               { id: 'system', label: 'النظام' },
             ] as Array<{ id: ThemeMode; label: string }>
@@ -310,7 +311,7 @@ export function SettingsView({
         <div className="space-y-2" role="group" aria-label="اختيار خط المصحف">
           {QURAN_FONTS.map((font) => {
             const selected =
-              resolveQuranFont(settings.quranFontId).id === font.id;
+              resolveSettingsQuranFont(settings).id === font.id;
             return (
               <button
                 key={font.id}
@@ -320,6 +321,8 @@ export function SettingsView({
                   onUpdateSettings((prev) => ({
                     ...prev,
                     quranFontId: font.id,
+                    // اختيار صريح: لا يغيّره أي افتراضي لاحق.
+                    quranFontChosen: true,
                   }))
                 }
                 className="flex w-full min-h-[48px] items-center justify-between gap-3 rounded-xl border border-neutral-200 px-4 py-3 text-start dark:border-neutral-800"

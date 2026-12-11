@@ -203,7 +203,7 @@ function validateSettingsValue(value: unknown): void {
     throw new Error('بيانات الإعدادات في النسخة الاحتياطية بشكل غير صالح');
   }
   const rec = value as Record<string, unknown>;
-  if (rec.theme !== undefined && !['light', 'dark', 'system'].includes(String(rec.theme))) {
+  if (rec.theme !== undefined && !['light', 'sepia', 'dark', 'system'].includes(String(rec.theme))) {
     throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي مظهراً غير صالح');
   }
   if (rec.fontSize !== undefined) {
@@ -230,6 +230,13 @@ function validateSettingsValue(value: unknown): void {
     if (typeof q !== 'string' || q.trim() === '') {
       throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي خط مصحف غير صالح');
     }
+  }
+  // علم اختيار الخط الصريح: قيمة منطقية إن وُجد.
+  if (
+    rec.quranFontChosen !== undefined &&
+    typeof rec.quranFontChosen !== 'boolean'
+  ) {
+    throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي علم اختيار خط غير صالح');
   }
   // حجم خط التفسير: ضمن نطاق التحكم (16..26) إن وُجد — قيمة
   // خارج النطاق تُرفض بدل استعادتها خطاً مكسوراً.

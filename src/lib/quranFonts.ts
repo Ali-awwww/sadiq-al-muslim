@@ -5,8 +5,8 @@
  * كلها في public/fonts/ بلا أي CDN:
  *
  * - kfgqpc: خط مجمع الملك فهد العثماني (رسم مصحف المدينة)،
- *   ترخيص المجمع المضمّن فيه (KFGQPC-EULA.txt) — الافتراضي،
- *   لا يتغير على المستخدمين إلا باختيارهم.
+ *   ترخيص المجمع المضمّن فيه (KFGQPC-EULA.txt) — كان
+ *   الافتراضي حتى v1.5.6 وبقي في القائمة لمن يريده.
  * - amiri-quran: Amiri Quran v1.003 من مشروع Amiri
  *   (aliftype)، SIL OFL 1.1 (AmiriQuran-OFL.txt)، مصمم
  *   لطباعة المصحف بالرسم العثماني.
@@ -62,18 +62,18 @@ export const QURAN_FONTS: readonly QuranFont[] = [
   {
     id: 'kfgqpc',
     name: 'خط مجمع الملك فهد',
-    description: 'رسم مصحف المدينة العثماني — الافتراضي',
+    description: 'رسم مصحف المدينة العثماني',
     family: "'KFGQPC HAFS Uthmanic Script', 'Amiri Quran', 'Amiri', Georgia, serif",
     sizeScale: 1,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
   {
     id: 'digitalkhatt-new',
     name: 'ديجيتال خط — المدينة الجديد',
-    description: 'محاكاة رقمية دقيقة لمصحف المدينة الحديث',
+    description: 'محاكاة رقمية دقيقة لمصحف المدينة الحديث — الافتراضي',
     family: "'DigitalKhatt New Madina', 'Amiri Quran', 'Amiri', serif",
     sizeScale: 1.15,
-    lineHeight: 2.25,
+    lineHeight: 2.15,
   },
   {
     id: 'digitalkhatt-old',
@@ -81,7 +81,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'طابع مصحف المدينة القديم برسم عثماني أصيل',
     family: "'DigitalKhatt Old Madina', 'Amiri Quran', 'Amiri', serif",
     sizeScale: 1.15,
-    lineHeight: 2.25,
+    lineHeight: 2.15,
   },
   {
     id: 'scheherazade',
@@ -89,7 +89,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي واضح ثقيل الحروف، من SIL',
     family: "'Scheherazade New', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
-    lineHeight: 2.3,
+    lineHeight: 2.2,
   },
   {
     id: 'amiri-quran',
@@ -97,7 +97,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي عريض مصمم لطباعة المصحف بالرسم العثماني',
     family: "'Amiri Quran', 'Amiri', Georgia, serif",
     sizeScale: 1,
-    lineHeight: 2.3,
+    lineHeight: 2.2,
   },
   {
     id: 'kitab',
@@ -105,7 +105,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي كلاسيكي مصمم للنص القرآني',
     family: "'Kitab', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
-    lineHeight: 2.25,
+    lineHeight: 2.15,
   },
   {
     id: 'harmattan',
@@ -113,7 +113,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي واضح بأسلوب مغاربي، من SIL',
     family: "'Harmattan', 'Amiri', Georgia, serif",
     sizeScale: 1,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
   {
     id: 'noto-naskh',
@@ -121,7 +121,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي حديث نظيف وواضح على الشاشة',
     family: "'Noto Naskh Arabic', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
   {
     id: 'amiri',
@@ -129,7 +129,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي كلاسيكي أنيق للنصوص المشكولة',
     family: "'Amiri', Georgia, serif",
     sizeScale: 1,
-    lineHeight: 2.3,
+    lineHeight: 2.2,
   },
   {
     id: 'mada',
@@ -137,7 +137,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'عربي حديث بسيط وواضح',
     family: "'Mada', 'Amiri', Georgia, serif",
     sizeScale: 0.9,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
   {
     id: 'noto-sans',
@@ -145,7 +145,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'حديث بلا زوائد، شديد الوضوح على الشاشة',
     family: "'Noto Sans Arabic', 'Amiri', sans-serif",
     sizeScale: 0.9,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
   {
     id: 'plex-sans',
@@ -153,7 +153,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'حديث متوازن وواضح، من IBM',
     family: "'IBM Plex Sans Arabic', 'Amiri', sans-serif",
     sizeScale: 0.9,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
   {
     id: 'lateef',
@@ -161,17 +161,59 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     description: 'نسخي انسيابي خفيف، من SIL',
     family: "'Lateef', 'Amiri', Georgia, serif",
     sizeScale: 1.3,
-    lineHeight: 2.2,
+    lineHeight: 2.1,
   },
 ] as const;
 
-export const DEFAULT_QURAN_FONT_ID = 'kfgqpc';
+/**
+ * الافتراضي لمن لم يختر خطاً بنفسه (توصية المقارنة المرجعية
+ * 2026-12-11، أمر علي): DigitalKhatt New Madina — الأقرب
+ * لصفحة المدينة والأثقل على الشاشة، وهو ما يعالج رفض علي
+ * خط المجمع الرفيع بصرياً. من اختار خطاً صراحة لا يُمس.
+ */
+export const DEFAULT_QURAN_FONT_ID = 'digitalkhatt-new';
 
-/** الخط لمعرّف محفوظ — مجهول/غائب يرجع لخط المجمع
- * الافتراضي، والواجهة تعرض الخط المحلول نفسه فلا ادعاء
- * كاذب (كمنهج resolveTafsirBook). */
+/** الافتراضي السابق حتى v1.5.6 — كان يُكتب تلقائياً في
+ * الإعدادات مع أي حفظ، فلا يعني وحده اختياراً صريحاً. */
+export const LEGACY_DEFAULT_QURAN_FONT_ID = 'kfgqpc';
+
+/** الخط لمعرّف محفوظ — مجهول/غائب يرجع للافتراضي الحالي،
+ * والواجهة تعرض الخط المحلول نفسه فلا ادعاء كاذب
+ * (كمنهج resolveTafsirBook). */
 export function resolveQuranFont(
   id: string | undefined | null
 ): QuranFont {
-  return QURAN_FONTS.find((f) => f.id === id) ?? QURAN_FONTS[0];
+  return (
+    QURAN_FONTS.find((f) => f.id === id) ??
+    QURAN_FONTS.find((f) => f.id === DEFAULT_QURAN_FONT_ID) ??
+    QURAN_FONTS[0]
+  );
+}
+
+/**
+ * الخط الفعلي من إعدادات المستخدم: اختيار صريح
+ * (quranFontChosen) يُحترم كما هو ولو كان خط المجمع؛
+ * واختيار قديم لخط غير الافتراضي السابق يُحترم أيضاً؛
+ * أما غياب الاختيار — أو قيمة الافتراضي السابق المكتوبة
+ * تلقائياً بلا علم اختيار — فيعني «لم يختر بنفسه» فيسري
+ * الافتراضي الجديد. ملاحظة أمانة: من اختار خط المجمع
+ * صراحة في v1.5.5–v1.5.6 قبل وجود علم الاختيار لا يمكن
+ * تمييزه من القيمة التلقائية، فيسري عليه الافتراضي الجديد
+ * مرة، وخط المجمع باقٍ في القائمة يعيد اختياره بنقرة
+ * فيثبت بعلم الاختيار.
+ */
+export function resolveSettingsQuranFont(settings: {
+  quranFontId?: string;
+  quranFontChosen?: boolean;
+}): QuranFont {
+  if (settings.quranFontChosen) {
+    return resolveQuranFont(settings.quranFontId);
+  }
+  if (
+    settings.quranFontId &&
+    settings.quranFontId !== LEGACY_DEFAULT_QURAN_FONT_ID
+  ) {
+    return resolveQuranFont(settings.quranFontId);
+  }
+  return resolveQuranFont(DEFAULT_QURAN_FONT_ID);
 }

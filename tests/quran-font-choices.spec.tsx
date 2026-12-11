@@ -15,9 +15,10 @@ import type { AppSettings } from '../src/types/quran';
 /**
  * خيارات خطوط آيات المصحف (أمر علي 2026-12-11: «قم باضافة
  * خطوط اخرى الشكل لا يعجبني»): ثلاثة عشر خطاً مضمّناً محلياً
- * بتراخيص حرة موثقة، الافتراضي خط المجمع بلا تغيير صامت،
- * اختيار يُفعَّل فوراً ويُحفظ ويشمله النسخ الاحتياطي، وكل
- * خط بعينة حية بخطه في الإعدادات.
+ * بتراخيص حرة موثقة، اختيار يُفعَّل فوراً ويُحفظ ويشمله
+ * النسخ الاحتياطي، وكل خط بعينة حية بخطه في الإعدادات.
+ * الافتراضي لمن لم يختر صار DigitalKhatt New Madina بتوصية
+ * المقارنة المرجعية 2026-12-11 — ومن اختار صراحة لا يُمس.
  */
 // بلا cleanup يتراكم DOM بين التصييرات فتتعدد الأزرار المطابقة
 // (فشل CI 48810245075) — نمط tafsir-display/tafsir-library نفسه.
@@ -30,7 +31,7 @@ function read(rel: string): string {
 }
 
 describe('quran font choices - definitions', () => {
-  it('offers thirteen fonts, defaulting to KFGQPC (no silent change)', () => {
+  it('offers thirteen fonts, defaulting to DigitalKhatt New Madina', () => {
     expect(QURAN_FONTS.map((f) => f.id)).toEqual([
       'kfgqpc',
       'digitalkhatt-new',
@@ -46,11 +47,13 @@ describe('quran font choices - definitions', () => {
       'plex-sans',
       'lateef',
     ]);
-    expect(DEFAULT_QURAN_FONT_ID).toBe('kfgqpc');
-    expect(resolveQuranFont(undefined).id).toBe('kfgqpc');
-    expect(resolveQuranFont(null).id).toBe('kfgqpc');
+    expect(DEFAULT_QURAN_FONT_ID).toBe('digitalkhatt-new');
+    expect(resolveQuranFont(undefined).id).toBe('digitalkhatt-new');
+    expect(resolveQuranFont(null).id).toBe('digitalkhatt-new');
     // معرّف مجهول (نسخة أحدث) يحلّ للافتراضي لا يكسر العرض.
-    expect(resolveQuranFont('future-font').id).toBe('kfgqpc');
+    expect(resolveQuranFont('future-font').id).toBe('digitalkhatt-new');
+    // خط المجمع باقٍ في القائمة لمن يريده.
+    expect(resolveQuranFont('kfgqpc').name).toContain('مجمع الملك فهد');
     expect(resolveQuranFont('scheherazade').name).toContain('شهرزاد');
   });
 
@@ -180,12 +183,12 @@ describe('quran font choices - bundled locally with licenses', () => {
     expect(css).toContain("url('/fonts/IBMPlexSansArabic-Regular.ttf')");
     // لا اعتماد CDN لأي خط آيات.
     expect(css).not.toMatch(/@font-face[^}]*https?:/);
-    // الاختيار يسري عبر متغير ينشره App، واحتياطيه خط المجمع.
+    // الاختيار يسري عبر متغير ينشره App، واحتياطيه الافتراضي.
     expect(css).toMatch(/\.font-quran\s*\{\s*font-family:\s*var\(/);
     expect(css).toContain('--quran-font-family');
     const app = read('src/App.tsx');
     expect(app).toContain("setProperty(\n      '--quran-font-family'");
-    expect(app).toContain('resolveQuranFont(settings.quranFontId)');
+    expect(app).toContain('resolveSettingsQuranFont(settings)');
   });
 });
 
@@ -239,7 +242,7 @@ describe('quran font choices - SettingsView section', () => {
     );
   });
 
-  it('defaults to KFGQPC marked when nothing was chosen', () => {
+  it('defaults to DigitalKhatt New Madina marked when nothing was chosen', () => {
     render(
       <SettingsView
         settings={baseSettings}
@@ -249,9 +252,14 @@ describe('quran font choices - SettingsView section', () => {
     );
     expect(
       screen
-        .getByRole('button', { name: /خط مجمع الملك فهد/ })
+        .getByRole('button', { name: /ديجيتال خط — المدينة الجديد/ })
         .getAttribute('aria-pressed')
     ).toBe('true');
+    expect(
+      screen
+        .getByRole('button', { name: /خط مجمع الملك فهد/ })
+        .getAttribute('aria-pressed')
+    ).toBe('false');
   });
 
   it('choosing a font writes quranFontId into settings', () => {
@@ -267,6 +275,8 @@ describe('quran font choices - SettingsView section', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /أميري قرآن/ }));
     expect(holder.next?.quranFontId).toBe('amiri-quran');
+    // اختيار صريح بعلمٍ يثبّته ضد أي افتراضي لاحق.
+    expect(holder.next?.quranFontChosen).toBe(true);
   });
 });
 
