@@ -78,7 +78,69 @@ export function RecitersView({
   const [juzFilter, setJuzFilter] = useState<number | 'all'>('all');
   const [surahQuery, setSurahQuery] = useState('');
 
+  // القارئ المفتوح ومصحفه النشط وقائمة السور (استُعيدت بعد حذفها
+  // سهواً في دمج الجولة ٣ — بدونها ينهار العرض بـReferenceError).
+  const openReciter =
+    reciters.find((r) => r.id === openReciterId) ?? null;
+  const activeMoshaf = openReciter
+    ? (openReciter.moshaf[selectedMoshafIdx] ??
+      openReciter.moshaf[0] ??
+      null)
+    : null;
+  const allSurahs = useMemo(
+    () => meta?.surahs.references ?? [],
+    [meta]
+  );
+  const availableSurahSet = useMemo(
+    () => getAvailableSurahsForMoshaf(activeMoshaf ?? undefined),
+    [activeMoshaf]
+  );
+  const filteredSurahs = useMemo(() => {
+    const q = surahQuery.trim();
+    // تطبيع الطرفين (4-13): «البقرة» بلا تشكيل تجد الاسم المشكّل.
+    const normalizedQ = normalizeArabicSearch(q);
+    return allSurahs.filter((s) => {
+      if (
+        juzFilter !== 'all' &&
+        resolveJuzFromMeta(meta?.juzs.references, s.number) !== juzFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        normalizeArabicSearch(s.name).includes(normalizedQ) ||
+        s.englishName.toLowerCase().includes(q.toLowerCase()) ||
+        String(s.number) === q
+      );
+    });
+  }, [allSurahs, surahQuery, juzFilter, meta]);
+
   const [cachedUrls, setCachedUrls] = useState<Record<string, boolean>>({});
+
+  // مسح أولي: أي سور المصحف النشط محفوظة فعلاً دون اتصال، حتى
+  // تظهر شارة «محفوظ» وزر الحذف من أول فتح للألبوم.
+  useEffect(() => {
+    if (!activeMoshaf) return;
+    let cancelled = false;
+    const urls = allSurahs
+      .filter((s) => availableSurahSet.has(s.number))
+      .map((s) => getSurahAudioUrl(activeMoshaf, s.number));
+    void Promise.all(
+      urls.map(
+        async (url) => [url, await isAudioUrlCached(url)] as const
+      )
+    ).then((entries) => {
+      if (cancelled) return;
+      setCachedUrls((prev) => {
+        const next = { ...prev };
+        for (const [url, cached] of entries) next[url] = cached;
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMoshaf, allSurahs, availableSurahSet]);
   const [downloadingUrl, setDownloadingUrl] = useState<string | null>(null);
   const [albumDownloadState, setAlbumDownloadState] = useState<{
     active: boolean;

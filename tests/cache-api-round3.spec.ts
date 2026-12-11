@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSurahUthmani, fetchWithTimeout } from '../src/lib/api';
 import {
@@ -116,11 +117,18 @@ describe('round3 3-1/3-2 - cacheAndDownloadAudio does not swallow failure', () =
       status: 200,
       body: null,
       headers: { get: () => 'audio/mpeg' },
-      blob: async () => new Blob(['mp3-data'], { type: 'audio/mpeg' }),
+      // Blob من Node لا jsdom: Response في بيئة الاختبار (undici)
+      // لا يقبل Blob الخاص بـjsdom فيرمي عند بناء الرد المحفوظ،
+      // بينما في المتصفح الحقيقي النوعان من نفس البيئة.
+      blob: async () =>
+        new NodeBlob(['mp3-data'], { type: 'audio/mpeg' }) as unknown as Blob,
     })));
     const result = await cacheAndDownloadAudio(AUDIO_URL, '001.mp3', false);
     expect(result).toEqual({ cached: true, downloaded: false });
-    expect(stores.get(AUDIO_CACHE_NAME)?.has(AUDIO_URL)).toBe(true);
+    const stored = stores.get(AUDIO_CACHE_NAME)?.get(AUDIO_URL) as Response;
+    expect(stored).toBeTruthy();
+    expect(stored.type).not.toBe('opaque');
+    await expect(stored.text()).resolves.toBe('mp3-data');
   });
 
   it('isAudioUrlCached does not count an opaque entry as cached', async () => {

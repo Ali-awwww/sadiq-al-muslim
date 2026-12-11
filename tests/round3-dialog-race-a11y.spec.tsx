@@ -186,15 +186,19 @@ describe('4-19 TajweedText non-colour distinction', () => {
     const { container } = render(
       <TajweedText text="نّ نْ قْ آ" enabled isDark={false} />
     );
-    const styles = Array.from(container.querySelectorAll('span'))
-      .map((el) => (el as HTMLElement).style.cssText)
-      .join(' | ');
+    const spans = Array.from(container.querySelectorAll('span')) as HTMLElement[];
+    // نقرأ الخاصية نفسها لا cssText: تسلسل jsdom يحذف «solid»
+    // من المختصر لأنه القيمة الافتراضية رغم ضبطه صراحة.
+    const underlineStyles = spans
+      .map((el) => el.style.getPropertyValue('text-decoration-style'))
+      .filter(Boolean);
     // ghunnah wavy, noon/tanwin solid, qalqalah dotted, madd double.
-    expect(styles).toContain('wavy');
-    expect(styles).toContain('solid');
-    expect(styles).toContain('dotted');
-    expect(styles).toContain('double');
-    expect(styles).toContain('underline');
+    expect(new Set(underlineStyles)).toEqual(
+      new Set(['wavy', 'solid', 'dotted', 'double'])
+    );
+    expect(
+      spans.some((el) => el.style.cssText.includes('underline'))
+    ).toBe(true);
   });
 });
 

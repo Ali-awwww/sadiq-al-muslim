@@ -160,6 +160,20 @@ function metaFixture(): QuranMeta {
 }
 
 describe('ListenButton in MushafReader (page mode)', () => {
+  // عناصر التحكم مخفية ابتداءً، ومنذ الجولة ٣ (4-3) الترويسة
+  // المخفية inert وaria-hidden فلا يصلها قارئ الشاشة ولا الاختبار
+  // — لمسة على الصفحة تُظهرها كما يفعل المستخدم.
+  function tapPageToShowControls(container: HTMLElement) {
+    expect(
+      screen.queryByRole('button', { name: 'استمع إلى سورة الفاتحة' })
+    ).toBeNull();
+    const main = container.querySelector('main');
+    expect(main).toBeTruthy();
+    const tap = { pointerId: 1, clientX: 100, clientY: 100, button: 0, pointerType: 'mouse' };
+    fireEvent.pointerDown(main as HTMLElement, tap);
+    fireEvent.pointerUp(main as HTMLElement, tap);
+  }
+
   beforeEach(() => {
     mockJumpToSurahAyah.mockClear();
     mockTogglePlayPause.mockClear();
@@ -179,7 +193,7 @@ describe('ListenButton in MushafReader (page mode)', () => {
   });
 
   it('starts the current surah with the default reciter (Minshawi 112)', async () => {
-    render(
+    const { container } = render(
       <MushafReader
         currentPage={1}
         onChangePage={() => {}}
@@ -212,6 +226,7 @@ describe('ListenButton in MushafReader (page mode)', () => {
       />
     );
 
+    tapPageToShowControls(container);
     const btn = await waitFor(() =>
       screen.getByRole('button', { name: 'استمع إلى سورة الفاتحة' })
     );
@@ -231,7 +246,7 @@ describe('ListenButton in MushafReader (page mode)', () => {
   });
 
   it('falls back to the reciter sheet (no crash) when no reciter is loaded', async () => {
-    render(
+    const { container } = render(
       <MushafReader
         currentPage={1}
         onChangePage={() => {}}
@@ -263,6 +278,7 @@ describe('ListenButton in MushafReader (page mode)', () => {
         onTogglePageCompleted={() => {}}
       />
     );
+    tapPageToShowControls(container);
     const btn = await waitFor(() =>
       screen.getByRole('button', { name: 'استمع إلى سورة الفاتحة' })
     );

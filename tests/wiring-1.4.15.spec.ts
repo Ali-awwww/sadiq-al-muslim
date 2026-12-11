@@ -102,7 +102,10 @@ describe('1.4.15 wiring guards (static)', () => {
     expect(text).toContain('aria-label={`الآية');
     expect(text).toContain('aria-live="polite"');
     const reader = read('src/components/MushafReader.tsx');
-    expect(reader).toContain('aria-label={`صفحة');
+    // تسمية الصفحة (الجولة ٣، 4-11): alt وحده بلا aria-label مكرر
+    // على الصورة، وزر الصفحة الحالية موسوم برقمها من ٦٠٤.
+    expect(reader).toContain('alt={`صفحة');
+    expect(reader).toContain('aria-label={`الصفحة الحالية:');
   });
 
   it('187: backup export/import lives in Settings (via navigator.share, never <a download>)', () => {
