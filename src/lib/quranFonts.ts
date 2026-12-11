@@ -56,6 +56,19 @@ export interface QuranFont {
   sizeScale: number;
   /** ارتفاع سطر الوضع النصي لهذا الخط حتى لا يُقصّ التشكيل. */
   lineHeight: number;
+  /**
+   * سماكة إضافية خفيفة (px) تُرسم حول الحرف بـ
+   * -webkit-text-stroke لحضور أثقل يقارب مرجع علي —
+   * الخطوط بلا محور وزن (DigitalKhatt محوراه LTAT/RTAT
+   * للكشيدة لا للوزن) فهذه أصدق وسيلة وزن في WebView،
+   * وقيمتها صغيرة حتى لا تنغلق عيون الحروف.
+   */
+  strokePx: number;
+  /**
+   * هل للخط محورا كشيدة LTAT/RTAT (DigitalKhatt وحده)؟
+   * بهما تُضبط الأسطر على العرض الكامل بتطويل الوصلات.
+   */
+  kashidaAxes?: boolean;
 }
 
 export const QURAN_FONTS: readonly QuranFont[] = [
@@ -66,22 +79,27 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'KFGQPC HAFS Uthmanic Script', 'Amiri Quran', 'Amiri', Georgia, serif",
     sizeScale: 1,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
   {
     id: 'digitalkhatt-new',
     name: 'ديجيتال خط — المدينة الجديد',
     description: 'محاكاة رقمية دقيقة لمصحف المدينة الحديث — الافتراضي',
     family: "'DigitalKhatt New Madina', 'Amiri Quran', 'Amiri', serif",
-    sizeScale: 1.15,
-    lineHeight: 2.15,
+    sizeScale: 1.28,
+    lineHeight: 2.1,
+    strokePx: 0.45,
+    kashidaAxes: true,
   },
   {
     id: 'digitalkhatt-old',
     name: 'ديجيتال خط — المدينة القديم',
     description: 'طابع مصحف المدينة القديم برسم عثماني أصيل',
     family: "'DigitalKhatt Old Madina', 'Amiri Quran', 'Amiri', serif",
-    sizeScale: 1.15,
-    lineHeight: 2.15,
+    sizeScale: 1.28,
+    lineHeight: 2.1,
+    strokePx: 0.45,
+    kashidaAxes: true,
   },
   {
     id: 'scheherazade',
@@ -90,6 +108,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Scheherazade New', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
     lineHeight: 2.2,
+    strokePx: 0.15,
   },
   {
     id: 'amiri-quran',
@@ -98,6 +117,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Amiri Quran', 'Amiri', Georgia, serif",
     sizeScale: 1,
     lineHeight: 2.2,
+    strokePx: 0.15,
   },
   {
     id: 'kitab',
@@ -106,6 +126,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Kitab', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
     lineHeight: 2.15,
+    strokePx: 0.3,
   },
   {
     id: 'harmattan',
@@ -114,6 +135,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Harmattan', 'Amiri', Georgia, serif",
     sizeScale: 1,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
   {
     id: 'noto-naskh',
@@ -122,6 +144,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Noto Naskh Arabic', 'Amiri', Georgia, serif",
     sizeScale: 0.95,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
   {
     id: 'amiri',
@@ -130,6 +153,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Amiri', Georgia, serif",
     sizeScale: 1,
     lineHeight: 2.2,
+    strokePx: 0.15,
   },
   {
     id: 'mada',
@@ -138,6 +162,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Mada', 'Amiri', Georgia, serif",
     sizeScale: 0.9,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
   {
     id: 'noto-sans',
@@ -146,6 +171,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Noto Sans Arabic', 'Amiri', sans-serif",
     sizeScale: 0.9,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
   {
     id: 'plex-sans',
@@ -154,6 +180,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'IBM Plex Sans Arabic', 'Amiri', sans-serif",
     sizeScale: 0.9,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
   {
     id: 'lateef',
@@ -162,6 +189,7 @@ export const QURAN_FONTS: readonly QuranFont[] = [
     family: "'Lateef', 'Amiri', Georgia, serif",
     sizeScale: 1.3,
     lineHeight: 2.1,
+    strokePx: 0.3,
   },
 ] as const;
 

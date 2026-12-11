@@ -562,6 +562,33 @@ export function SettingsView({
           onClick={() =>
             onUpdateSettings((prev) => ({
               ...prev,
+              textPageMode: !prev.textPageMode,
+            }))
+          }
+          aria-pressed={settings.textPageMode ?? false}
+          className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800"
+        >
+          <span>وضع الصفحة النصية (١٥ سطراً في الصفحة كالمصحف المطبوع)</span>
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-full border ${
+              settings.textPageMode
+                ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                : 'border-neutral-300 dark:border-neutral-700'
+            }`}
+          >
+            {settings.textPageMode && <Check className="h-3.5 w-3.5" />}
+          </span>
+        </button>
+        <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          في الوضع النصي تُجمَع الأسطر صفحاتٍ مؤطرة من ١٥ سطراً،
+          ومع خط ديجيتال خط تُضبط الأسطر بالكشيدة على عرض الصفحة.
+        </p>
+
+        <button
+          type="button"
+          onClick={() =>
+            onUpdateSettings((prev) => ({
+              ...prev,
               spreadEnabled: !prev.spreadEnabled,
             }))
           }

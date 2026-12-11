@@ -79,7 +79,8 @@ describe('benchmark apply - line height 2.1', () => {
       expect(font.lineHeight).toBeLessThanOrEqual(2.2);
     }
     expect(resolveQuranFont('kfgqpc').lineHeight).toBe(2.1);
-    expect(resolveQuranFont('digitalkhatt-new').lineHeight).toBe(2.15);
+    // 2.1 بعد أمر الكشيدة 2026-12-11: أسطر أشدّ تقارباً كالمرجع.
+    expect(resolveQuranFont('digitalkhatt-new').lineHeight).toBe(2.1);
   });
 });
 

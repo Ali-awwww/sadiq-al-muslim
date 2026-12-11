@@ -23,13 +23,13 @@ describe('text mode page look', () => {
     }
   });
 
-  it('default settings font size is the larger page-like 30px', () => {
+  it('default settings font size is the larger page-like 34px (kashida order 2026-12-11)', () => {
     const app = read('src/App.tsx');
-    expect(app).toMatch(/const DEFAULT_SETTINGS: AppSettings = \{[^}]*fontSize: 30,/s);
+    expect(app).toMatch(/const DEFAULT_SETTINGS: AppSettings = \{[^}]*fontSize: 34,/s);
   });
 
-  it('text-mode size at the new default and 100% zoom is 30px', () => {
-    expect(computeTextFontSizePx(30, 100)).toBe(30);
+  it('text-mode size at the new default and 100% zoom is 34px', () => {
+    expect(computeTextFontSizePx(34, 100)).toBe(34);
     // تحكم المستخدم بالحجم يبقى كما هو: قيم أخرى تمر دون تغيير.
     expect(computeTextFontSizePx(18, 100)).toBe(18);
     expect(computeTextFontSizePx(38, 100)).toBe(38);

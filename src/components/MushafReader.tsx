@@ -109,6 +109,9 @@ interface MushafReaderProps {
   autoScrollSpeed?: number;
   /** عرض صفحتين متجاورتين في الوضع الأفقي (183) — افتراضياً مغلق. */
   spreadEnabled?: boolean;
+  /** وضع الصفحة النصية: ١٥ سطراً في الصفحة — من الإعدادات. */
+  textPageMode?: boolean;
+  onChangeTextPageMode?: (enabled: boolean) => void;
   bookmarks: BookmarkItem[];
   onToggleBookmark: (item: BookmarkItem) => void;
   lastRead: LastReadPosition | null;
@@ -147,6 +150,8 @@ export function MushafReader({
   autoScrollEnabled = false,
   autoScrollSpeed = 2,
   spreadEnabled = false,
+  textPageMode = false,
+  onChangeTextPageMode,
   bookmarks,
   onToggleBookmark,
   lastRead,
@@ -1383,6 +1388,8 @@ export function MushafReader({
           tafsirFontSize={tafsirFontSize}
           onChangeTafsirFontSize={onChangeTafsirFontSize}
           isDark={isDark}
+          textPageMode={textPageMode}
+          onChangeTextPageMode={onChangeTextPageMode}
           autoScrollEnabled={autoScrollEnabled}
           autoScrollSpeed={autoScrollSpeed}
           onVisiblePageChange={handleTextVisiblePageChange}

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Image as ImageIcon, Loader2, RotateCcw, Type, X } from 'lucide-react';
 import {
   fetchSurahUthmani,
@@ -14,6 +14,15 @@ import {
 } from './TafsirBody';
 import { shareAyahAsImage } from '../lib/shareImage';
 import { QURAN_FONTS, resolveQuranFont } from '../lib/quranFonts';
+import {
+  groupTextPages,
+  layoutKashidaLines,
+  probeKashidaEngine,
+  type KashidaEngineKind,
+  type LayoutLine,
+  type LayoutToken,
+  type MeasureFn,
+} from '../lib/kashidaLayout';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   ayahsLabel,
@@ -40,7 +49,7 @@ interface TextReaderProps {
   /** Same 60..130 setting as the page zoom; in text mode it scales the font. */
   textSizePercent: number;
   /** Base font size in px from Settings (`settings.fontSize`, 18..38) —
-   *  the text-mode font is base × zoom%. Defaults to the old 30px base. */
+   *  the text-mode font is base × zoom%. Defaults to the 34px base. */
   baseFontSizePx?: number;
   /** خط الآيات المختار من الإعدادات — معامل حجمه وارتفاع
    * سطره يضبطان النص المتدفق وآية الورقة. */
@@ -50,6 +59,9 @@ interface TextReaderProps {
    * والحفظ في الإعدادات بالآلية القائمة عبر الأب. */
   onChangeQuranFont?: (id: string) => void;
   onChangeFontSize?: (size: number) => void;
+  /** وضع الصفحة النصية: ١٥ سطراً في الصفحة كالمصحف المطبوع. */
+  textPageMode?: boolean;
+  onChangeTextPageMode?: (enabled: boolean) => void;
   /** كتاب التفسير المختار من الإعدادات (معرّف Quran.com) —
    * ورقة التفسير تعرض الكتاب نفسه المختار في كل موضع. */
   tafsirBookId?: number;
@@ -69,10 +81,10 @@ interface TextReaderProps {
 
 /** Text-mode font size: settings base (px) scaled by the zoom percent. */
 export function computeTextFontSizePx(
-  baseFontSizePx = 30,
+  baseFontSizePx = 34,
   textSizePercent = 100
 ): number {
-  const base = Number.isFinite(baseFontSizePx) ? baseFontSizePx : 30;
+  const base = Number.isFinite(baseFontSizePx) ? baseFontSizePx : 34;
   const pct = Number.isFinite(textSizePercent) ? textSizePercent : 100;
   // N2: قيد الناتج — تكبير مخزّن بلا قيد (200٪ مثلاً) كان يصنع
   // خط 52px؛ النطاق السليم 12..64px مهما كانت المدخلات.
@@ -121,10 +133,12 @@ export function TextReader({
   isAudioPlaying,
   hasActiveAudio,
   textSizePercent,
-  baseFontSizePx = 30,
+  baseFontSizePx = 34,
   quranFontId,
   onChangeQuranFont,
   onChangeFontSize,
+  textPageMode = false,
+  onChangeTextPageMode,
   tafsirBookId,
   tafsirFontSize,
   onChangeTafsirFontSize,
@@ -172,6 +186,9 @@ export function TextReader({
   const [sheetSnap, setSheetSnap] = useState<'half' | 'full'>('half');
   // ورقة الوصول السريع للخط والحجم داخل القراءة النصية.
   const [fontSheetOpen, setFontSheetOpen] = useState(false);
+  // نسخة التخطيط: تتبدل مع كل إعادة تخطيط أسطر فيعيد
+  // مراقب الآية الظاهرة الاشتراك في المقاطع الجديدة.
+  const [layoutVersion, setLayoutVersion] = useState(0);
   const fontSheetRef = useDialogFocus(fontSheetOpen, () =>
     setFontSheetOpen(false)
   );
@@ -429,7 +446,9 @@ export function TextReader({
   useEffect(() => {
     const container = scrollRef.current;
     if (!container || !surahData) return;
-    const els = Array.from(ayahElsRef.current.values());
+    const els = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-ayah]')
+    );
     if (els.length === 0) return;
     lastReportedPageRef.current = null;
 
@@ -460,7 +479,7 @@ export function TextReader({
     );
     els.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [surahData]);
+  }, [surahData, layoutVersion]);
 
 
   // مرساة موضع القراءة عند تغيير الحجم (الجولة ٤، 3-15):
@@ -551,6 +570,88 @@ export function TextReader({
     computeTextFontSizePx(baseFontSizePx, textSizePercent) *
       quranFont.sizeScale
   );
+  // عرض عمود النص الفعلي لتخطيط أسطر الكشيدة/الصفحة
+  // النصية، وجاهزية الخط حتى لا تُقاس العروض بخط بديل.
+  const [contentWidth, setContentWidth] = useState(0);
+  const [fontsReady, setFontsReady] = useState(false);
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const update = () => setContentWidth(container.clientWidth);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    setFontsReady(false);
+    const family = quranFont.family.split(',')[0];
+    const fonts = (
+      document as Document & {
+        fonts?: { load: (font: string) => Promise<unknown> };
+      }
+    ).fonts;
+    if (!fonts?.load) {
+      setFontsReady(true);
+      return;
+    }
+    void fonts
+      .load(`40px ${family}`)
+      .then(() => {
+        if (!cancelled) setFontsReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setFontsReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [quranFont.family]);
+
+  // قياس حي لعروض النص بمحور كشيدة معطى عبر canvas —
+  // fontVariationSettings يضبط LTAT/RTAT كما سيعرضهما
+  // المتصفح نفسه، فالحل مقاس لا مفترض. ذاكرة قياس لكل
+  // خط وحجم حتى لا يعاد قياس الكلمات المتكررة.
+  const measureCacheRef = useRef(new Map<string, number>());
+  const measureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const measureText = useCallback<MeasureFn>(
+    (text, axis) => {
+      const key = `${quranFont.id}|${fontSizePx}|${axis.toFixed(3)}|${text}`;
+      const cached = measureCacheRef.current.get(key);
+      if (cached !== undefined) return cached;
+      let width = Number.NaN;
+      try {
+        if (!measureCanvasRef.current) {
+          measureCanvasRef.current = document.createElement('canvas');
+        }
+        const canvas = measureCanvasRef.current;
+        const ctx = canvas.getContext('2d') as
+          | (CanvasRenderingContext2D & { fontVariationSettings?: string })
+          | null;
+        if (ctx) {
+          ctx.font = `${fontSizePx}px ${quranFont.family}`;
+          ctx.fontVariationSettings = `"LTAT" ${axis}, "RTAT" ${axis}`;
+          width = ctx.measureText(text).width;
+        }
+      } catch {
+        width = Number.NaN;
+      }
+      measureCacheRef.current.set(key, width);
+      return width;
+    },
+    [quranFont.id, quranFont.family, fontSizePx]
+  );
+
+  // سلوك محرك التصيير مع محاور الكشيدة يُفحص بقياس حقيقي
+  // مرة لكل خط وحجم: مستمر/متدرج/لا دعم (عندها فقرة
+  // متدفقة صادقة بلا ادعاء كشيدة).
+  const kashidaEngine: KashidaEngineKind = useMemo(() => {
+    if (!quranFont.kashidaAxes || !fontsReady) return 'none';
+    return probeKashidaEngine(measureText);
+  }, [quranFont.kashidaAxes, fontsReady, measureText]);
+
   // فارغة عند غياب نوع النزول أو جهله — لا فاصل «·» معلّقاً عندها.
   const revelationLabel = surahData
     ? getRevelationLabel(surahData.revelationType)
@@ -589,6 +690,234 @@ export function TextReader({
     ayah.numberInSurah === 1 && surahNumber !== 1 && surahNumber !== 9
       ? firstAyahDisplay
       : cleanAyahText(ayah.text);
+
+  // تخطيط الأسطر: كشيدة حقيقية مع DigitalKhatt، و/أو
+  // صفحات ١٥ سطراً في وضع الصفحة النصية. بلا قياس صالح أو
+  // بلا دعم محاور وبلا وضع صفحة تبقى الفقرة المتدفقة.
+  const lineLayout: LayoutLine[] | null = useMemo(() => {
+    if (!surahData || !fontsReady || contentWidth < 240) return null;
+    if (!textPageMode && kashidaEngine === 'none') return null;
+    const framePadding = textPageMode ? 34 : 0;
+    const lineWidth = Math.min(contentWidth, 672) - 24 - framePadding;
+    if (lineWidth < 200) return null;
+    const spaceWidth = Math.max(
+      1,
+      measureText('ا ا', 0) - 2 * measureText('ا', 0)
+    );
+    if (!Number.isFinite(spaceWidth)) return null;
+    const markerFontPx = fontSizePx * 0.52;
+    const tokens: LayoutToken[] = [];
+    for (const ayah of surahData.ayahs) {
+      const words = getDisplayText(ayah).split(/\s+/).filter(Boolean);
+      for (const word of words) {
+        tokens.push({
+          kind: 'word',
+          text: word,
+          ayahGlobal: ayah.number,
+          ayahInSurah: ayah.numberInSurah,
+          width: measureText(word, 0),
+        });
+      }
+      const digits = toArabicDigits(ayah.numberInSurah);
+      const digitsWidth = measureText(digits, 0) * 0.52;
+      tokens.push({
+        kind: 'marker',
+        text: digits,
+        ayahGlobal: ayah.number,
+        ayahInSurah: ayah.numberInSurah,
+        // عرض العلامة الكلي: أرقام + حشوة em + حدود وحلقة.
+        width: digitsWidth + markerFontPx * 0.76 + 6,
+      });
+    }
+    if (tokens.some((t) => !Number.isFinite(t.width))) return null;
+    return layoutKashidaLines(
+      tokens,
+      lineWidth,
+      spaceWidth,
+      measureText,
+      kashidaEngine
+    );
+    // getDisplayText مشتقة من surahData/firstAyahDisplay أعلاه.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    surahData,
+    fontsReady,
+    contentWidth,
+    textPageMode,
+    kashidaEngine,
+    measureText,
+    fontSizePx,
+    firstAyahDisplay,
+  ]);
+
+  // تبدّل التخطيط (خط/حجم/عرض/وضع صفحة) يعيد تدفق الأسطر —
+  // مرساة القراءة تُستعاد كما عند تكبير الخط.
+  const prevLayoutRef = useRef<LayoutLine[] | null | 'init'>('init');
+  useEffect(() => {
+    if (prevLayoutRef.current !== 'init' && prevLayoutRef.current !== lineLayout) {
+      if (prevLayoutRef.current !== null) scheduleAnchorRestore();
+      setLayoutVersion((v) => v + 1);
+    }
+    prevLayoutRef.current = lineLayout;
+  }, [lineLayout, scheduleAnchorRestore]);
+
+  // تصيير أسطر الكشيدة/الصفحة النصية: كل سطر كتلة nowrap
+  // بقيمة محور LTAT/RTAT المحلولة، وداخله مقاطع الآيات
+  // (آية قد تمتد على أسطر فتتعدد مقاطعها؛ النقر والتمييز
+  // والتلاوة تعمل على كل مقطع، والمرجع والوصف الكامل
+  // لأول مقطع من الآية).
+  const seenAyahSegments = new Set<number>();
+  const renderLayoutLine = (line: LayoutLine, lineIndex: number) => {
+    const segments: Array<{
+      ayahGlobal: number;
+      ayahInSurah: number;
+      tokens: LayoutToken[];
+      axes: number[];
+    }> = [];
+    line.tokens.forEach((token, tokenIndex) => {
+      const axis = line.tokenAxes?.[tokenIndex] ?? 0;
+      const last = segments[segments.length - 1];
+      if (last && last.ayahGlobal === token.ayahGlobal) {
+        last.tokens.push(token);
+        last.axes.push(axis);
+      } else {
+        segments.push({
+          ayahGlobal: token.ayahGlobal,
+          ayahInSurah: token.ayahInSurah,
+          tokens: [token],
+          axes: [axis],
+        });
+      }
+    });
+    return (
+      <div
+        key={lineIndex}
+        className="kashida-line font-quran"
+        style={{
+          fontSize: fontSizePx,
+          lineHeight: quranFont.lineHeight,
+          fontVariationSettings: `"LTAT" ${line.axis}, "RTAT" ${line.axis}`,
+        }}
+      >
+        {segments.map((segment, segmentIndex) => {
+          const ayah = surahData?.ayahs.find(
+            (a) => a.number === segment.ayahGlobal
+          );
+          const isFirstSegment = !seenAyahSegments.has(segment.ayahGlobal);
+          seenAyahSegments.add(segment.ayahGlobal);
+          const isAudio = audioGlobalAyah === segment.ayahGlobal;
+          const isSelected = selectedGlobal === segment.ayahGlobal;
+          const highlightClass =
+            isSelected && isAudio
+              ? 'bg-yellow-400/45 shadow-[0_0_0_2px_rgba(217,119,6,0.65)]'
+              : isSelected
+                ? 'bg-amber-500/25 shadow-[0_0_0_2px_rgba(217,119,6,0.65)]'
+                : isAudio
+                  ? 'bg-yellow-400/45'
+                  : '';
+          return (
+            <Fragment key={`${segment.ayahGlobal}-${segmentIndex}`}>
+              <span
+                ref={
+                  isFirstSegment
+                    ? (el) => {
+                        if (el) ayahElsRef.current.set(segment.ayahGlobal, el);
+                        else ayahElsRef.current.delete(segment.ayahGlobal);
+                      }
+                    : undefined
+                }
+                data-ayah={segment.ayahGlobal}
+                data-page={ayah?.page ?? ''}
+                data-hizb-quarter={ayah?.hizbQuarter ?? ''}
+                role="button"
+                tabIndex={0}
+                aria-pressed={isSelected}
+                aria-label={
+                  isFirstSegment && ayah
+                    ? `الآية ${toArabicDigits(segment.ayahInSurah)} من سورة ${cleanSurahName(surahName)}: ${getDisplayText(ayah)}`
+                    : `الآية ${toArabicDigits(segment.ayahInSurah)} (تابع)`
+                }
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedGlobal((prev) =>
+                    prev === segment.ayahGlobal ? null : segment.ayahGlobal
+                  );
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelectedGlobal((prev) =>
+                    prev === segment.ayahGlobal ? null : segment.ayahGlobal
+                  );
+                }}
+                className={`cursor-pointer rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-400 ${highlightClass}`}
+                style={{
+                  boxDecorationBreak: 'clone',
+                  WebkitBoxDecorationBreak: 'clone',
+                }}
+              >
+                {segment.tokens.map((token, tokenIndex) => (
+                  <Fragment key={tokenIndex}>
+                    {tokenIndex > 0 ? ' ' : ''}
+                    {token.kind === 'marker' ? (
+                      <span aria-hidden="true" className={AYAH_MARKER_CLASS}>
+                        {token.text}
+                      </span>
+                    ) : line.tokenAxes ? (
+                      <span
+                        style={{
+                          fontVariationSettings: `"LTAT" ${segment.axes[tokenIndex]}, "RTAT" ${segment.axes[tokenIndex]}`,
+                        }}
+                      >
+                        {token.text}
+                      </span>
+                    ) : (
+                      token.text
+                    )}
+                  </Fragment>
+                ))}
+              </span>
+              {segmentIndex < segments.length - 1 ? ' ' : ''}
+            </Fragment>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderLineLayout = (lines: LayoutLine[]) => {
+    if (!textPageMode) {
+      return <div>{lines.map((line, i) => renderLayoutLine(line, i))}</div>;
+    }
+    const pages = groupTextPages(lines);
+    return (
+      <div className="space-y-8">
+        {pages.map((pageLines, pageIndex) => (
+          <section
+            key={pageIndex}
+            aria-label={`صفحة نصية ${toArabicDigits(pageIndex + 1)} من ${toArabicDigits(pages.length)}`}
+            className="text-page-frame px-3.5 py-4"
+          >
+            {pageLines.map((line, i) =>
+              renderLayoutLine(line, pageIndex * 15 + i)
+            )}
+            <div
+              aria-hidden="true"
+              className="mt-3 flex items-center justify-center gap-2 text-[11px] font-bold text-amber-800/80 dark:text-amber-200/80"
+            >
+              <span className="h-px flex-1 bg-amber-700/30 dark:bg-amber-400/30" />
+              <span>
+                صفحة نصية {toArabicDigits(pageIndex + 1)} /{' '}
+                {toArabicDigits(pages.length)}
+              </span>
+              <span className="h-px flex-1 bg-amber-700/30 dark:bg-amber-400/30" />
+            </div>
+          </section>
+        ))}
+      </div>
+    );
+  };
 
   return (
     <div className="reading-surface relative h-full w-full overflow-hidden bg-[#FAF6EC] text-neutral-900 dark:bg-[#16130e] dark:text-neutral-100">
@@ -633,7 +962,7 @@ export function TextReader({
           </div>
         ) : surahData ? (
           <div
-            className="mx-auto w-full max-w-2xl px-5 pt-16"
+            className="mx-auto w-full max-w-2xl px-3 pt-16"
             style={{
               // (الجولة ٤، 3-7) ارتفاع المشغّل متغير (سطور حالة
               // ولوحات وخط كبير) — الإزاحات مربوطة بمتغير CSS
@@ -663,9 +992,13 @@ export function TextReader({
               </p>
             )}
 
-            {/* Flowing Uthmani text: one continuous paragraph, tap an ayah to box-highlight it.
-                بلا text-justify (أمر علي 2026-12-11): التمديد يباعد الحروف
-                والكلمات فيبتعد النص عن شكل صفحة المصحف؛ المحاذاة طبيعية لليمين. */}
+            {/* أسطر كشيدة مضبوطة على العرض (DigitalKhatt) و/أو
+                صفحات ١٥ سطراً، وإلا فقرة متدفقة طبيعية المحاذاة
+                — بلا text-justify أبداً (أمر علي): الكشيدة تطيل
+                وصلات الحروف لا تباعد الكلمات. */}
+            {lineLayout ? (
+              renderLineLayout(lineLayout)
+            ) : (
             <p
               className="font-quran"
               style={{ fontSize: fontSizePx, lineHeight: quranFont.lineHeight }}
@@ -726,6 +1059,7 @@ export function TextReader({
                 );
               })}
             </p>
+            )}
 
             {/* Surah navigation footer */}
             <div className="mt-10 flex items-center justify-between gap-3 pb-2">
@@ -1064,6 +1398,28 @@ export function TextReader({
                 تكبير
               </button>
             </div>
+
+            {onChangeTextPageMode && (
+              <div className="shrink-0 px-4 pb-3">
+                <button
+                  type="button"
+                  aria-pressed={textPageMode}
+                  onClick={() => onChangeTextPageMode(!textPageMode)}
+                  className="flex w-full min-h-[48px] items-center justify-between rounded-xl border border-neutral-300/70 px-4 py-3 text-sm font-semibold dark:border-neutral-700"
+                >
+                  <span>وضع الصفحة النصية (١٥ سطراً في الصفحة)</span>
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-full border ${
+                      textPageMode
+                        ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                        : 'border-neutral-300 dark:border-neutral-700'
+                    }`}
+                  >
+                    {textPageMode && <Check className="h-3.5 w-3.5" />}
+                  </span>
+                </button>
+              </div>
+            )}
 
             <div
               className="space-y-2 overflow-y-auto px-4 pb-6"

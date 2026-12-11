@@ -238,6 +238,13 @@ function validateSettingsValue(value: unknown): void {
   ) {
     throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي علم اختيار خط غير صالح');
   }
+  // وضع الصفحة النصية: قيمة منطقية إن وُجد.
+  if (
+    rec.textPageMode !== undefined &&
+    typeof rec.textPageMode !== 'boolean'
+  ) {
+    throw new Error('بيانات الإعدادات في النسخة الاحتياطية تحوي وضع صفحة نصية غير صالح');
+  }
   // حجم خط التفسير: ضمن نطاق التحكم (16..26) إن وُجد — قيمة
   // خارج النطاق تُرفض بدل استعادتها خطاً مكسوراً.
   if (rec.tafsirFontSize !== undefined) {

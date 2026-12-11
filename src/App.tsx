@@ -35,7 +35,7 @@ import type {
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
-  fontSize: 30,
+  fontSize: 34,
   defaultReciterId: 112,
   tajweedEnabled: false,
   tafsirBookId: 14,
@@ -86,7 +86,8 @@ function isValidSettings(v: unknown): boolean {
     isOptionalFiniteNumber(v.tafsirBookId) &&
     isOptionalFiniteNumber(v.tafsirFontSize) &&
     isOptionalString(v.quranFontId) &&
-    isOptionalBoolean(v.quranFontChosen)
+    isOptionalBoolean(v.quranFontChosen) &&
+    isOptionalBoolean(v.textPageMode)
   );
 }
 
@@ -260,6 +261,10 @@ function AppShell() {
     document.documentElement.style.setProperty(
       '--quran-font-family',
       quranFont.family
+    );
+    document.documentElement.style.setProperty(
+      '--quran-text-stroke',
+      `${quranFont.strokePx}px`
     );
     document.documentElement.dataset.quranFont = quranFont.id;
   }, [quranFont]);
@@ -668,6 +673,10 @@ function AppShell() {
           autoScrollEnabled={settings.autoScrollEnabled ?? false}
           autoScrollSpeed={settings.autoScrollSpeed ?? 2}
           spreadEnabled={settings.spreadEnabled ?? false}
+          textPageMode={settings.textPageMode ?? false}
+          onChangeTextPageMode={(enabled) =>
+            setSettings((prev) => ({ ...prev, textPageMode: enabled }))
+          }
           bookmarks={bookmarks}
           onToggleBookmark={handleToggleBookmark}
           lastRead={lastRead}
