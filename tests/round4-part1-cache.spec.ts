@@ -117,11 +117,11 @@ describe('round4 2-7 - CORS probe verdict is honest', () => {
 
 describe('round4 2-10 - cache.put respects stall timeout and abort', () => {
   it('hanging put times out, and a late-completing put is deleted', async () => {
-    let resolvePut: (() => void) | null = null;
+    const putGate: { resolve: (() => void) | null } = { resolve: null };
     const { deleteSpy } = stubCaches(
       () =>
         new Promise<void>((resolve) => {
-          resolvePut = resolve;
+          putGate.resolve = resolve;
         })
     );
     vi.stubGlobal('fetch', okFetch());
@@ -134,14 +134,14 @@ describe('round4 2-10 - cache.put respects stall timeout and abort', () => {
 
     // الحفظ المتأخر يكتمل بعد حكم المهلة: إدخاله يُحذف حتى لا
     // يبقى «محفوظاً» خلاف الحكم المعلن.
-    resolvePut?.();
+    putGate.resolve?.();
     await vi.waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith(AUDIO_URL);
     });
   });
 
   it('external abort during put rejects AbortError and late put is deleted', async () => {
-    let resolvePut: (() => void) | null = null;
+    const putGate: { resolve: (() => void) | null } = { resolve: null };
     let putStarted: (() => void) | null = null;
     const started = new Promise<void>((resolve) => {
       putStarted = resolve;
@@ -149,7 +149,7 @@ describe('round4 2-10 - cache.put respects stall timeout and abort', () => {
     const { deleteSpy } = stubCaches(() => {
       putStarted?.();
       return new Promise<void>((resolve) => {
-        resolvePut = resolve;
+        putGate.resolve = resolve;
       });
     });
     vi.stubGlobal('fetch', okFetch());
@@ -165,7 +165,7 @@ describe('round4 2-10 - cache.put respects stall timeout and abort', () => {
     controller.abort();
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
 
-    resolvePut?.();
+    putGate.resolve?.();
     await vi.waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith(AUDIO_URL);
     });
