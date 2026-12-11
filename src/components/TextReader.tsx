@@ -271,7 +271,7 @@ export function TextReader({
     if (target == null) return;
     requestAnimationFrame(() => {
       const el = ayahElsRef.current.get(target);
-      if (el) el.scrollIntoView({ behavior: 'auto', block: 'center' });
+      if (el) el.scrollIntoView?.({ behavior: 'auto', block: 'center' });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [surahData]);
@@ -286,7 +286,7 @@ export function TextReader({
     if (prevAudioRef.current === audioGlobalAyah) return;
     prevAudioRef.current = audioGlobalAyah;
     const el = ayahElsRef.current.get(audioGlobalAyah);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (el) el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [audioGlobalAyah, isAudioPlaying, surahData]);
 
   // Silent auto-scroll (177): hands-free reading without audio, at the
