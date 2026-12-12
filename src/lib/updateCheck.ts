@@ -9,7 +9,7 @@ import { fetchWithTimeout } from './api';
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.5.9';
+export const CURRENT_VERSION = '1.5.10';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
@@ -96,17 +96,14 @@ export function getUpdateSummary(body: string, maxLength = 90): string {
   return `${firstLine.slice(0, maxLength).trimEnd()}…`;
 }
 
-const ALLOWED_APK_HOSTS = new Set([
-  'github.com',
-  'objects.githubusercontent.com',
-]);
-
 /**
  * يتحقق أن رابط APK القادم من الخادم هو فعلاً ملف إصدار هذا
- * التطبيق قبل فتحه: https حصراً، مضيف GitHub المعروف، مسار
- * يحمل اسم المستودع sadiq-al-muslim، ولاحقة .apk — بلا بيانات
- * اعتماد ولا منفذ غير افتراضي. أي رابط آخر يُرفض كلياً فلا
- * تظهر بطاقة تحديث تقود إلى ملف غريب.
+ * التطبيق قبل فتحه: https حصراً، مضيف github.com حصراً، ومسار
+ * يبدأ بـ /Ali-awwww/sadiq-al-muslim/releases/download/ — المالك
+ * والمستودع مثبّتان معاً، فمستودع بالاسم نفسه عند حساب آخر
+ * يُرفض — ثم وسم الإصدار وملف بلاحقة .apk، بلا بيانات اعتماد
+ * ولا منفذ غير افتراضي. أي رابط آخر يُرفض كلياً فلا تظهر بطاقة
+ * تحديث تقود إلى ملف غريب.
  */
 export function isValidApkUrl(value: string): boolean {
   let url: URL;
@@ -116,11 +113,15 @@ export function isValidApkUrl(value: string): boolean {
     return false;
   }
   if (url.protocol !== 'https:') return false;
-  if (!ALLOWED_APK_HOSTS.has(url.hostname)) return false;
+  if (url.hostname !== 'github.com') return false;
   if (url.username || url.password || url.port) return false;
   const segments = url.pathname.split('/').filter(Boolean);
-  if (!segments.includes('sadiq-al-muslim')) return false;
-  if (!url.pathname.toLowerCase().endsWith('.apk')) return false;
+  // [المالك، المستودع، releases، download، الوسم، الملف]
+  if (segments.length !== 6) return false;
+  if (segments[0].toLowerCase() !== 'ali-awwww') return false;
+  if (segments[1].toLowerCase() !== 'sadiq-al-muslim') return false;
+  if (segments[2] !== 'releases' || segments[3] !== 'download') return false;
+  if (!segments[5].toLowerCase().endsWith('.apk')) return false;
   return true;
 }
 
