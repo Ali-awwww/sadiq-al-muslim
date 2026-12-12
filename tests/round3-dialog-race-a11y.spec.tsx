@@ -147,7 +147,7 @@ describe('2-3 UpdateInstallButton dismiss during the delay', () => {
       writable: true,
       configurable: true,
     });
-    render(<UpdateInstallButton apkUrl="https://example.com/app.apk" />);
+    render(<UpdateInstallButton apkUrl="https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.10/app-release.apk" />);
     const main = screen.getByRole('button', {
       name: 'تحديث التطبيق',
     }) as HTMLButtonElement;

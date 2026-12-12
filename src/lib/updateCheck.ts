@@ -9,7 +9,7 @@ import { fetchWithTimeout } from './api';
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.5.8';
+export const CURRENT_VERSION = '1.5.9';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
@@ -96,6 +96,34 @@ export function getUpdateSummary(body: string, maxLength = 90): string {
   return `${firstLine.slice(0, maxLength).trimEnd()}…`;
 }
 
+const ALLOWED_APK_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+]);
+
+/**
+ * يتحقق أن رابط APK القادم من الخادم هو فعلاً ملف إصدار هذا
+ * التطبيق قبل فتحه: https حصراً، مضيف GitHub المعروف، مسار
+ * يحمل اسم المستودع sadiq-al-muslim، ولاحقة .apk — بلا بيانات
+ * اعتماد ولا منفذ غير افتراضي. أي رابط آخر يُرفض كلياً فلا
+ * تظهر بطاقة تحديث تقود إلى ملف غريب.
+ */
+export function isValidApkUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  if (!ALLOWED_APK_HOSTS.has(url.hostname)) return false;
+  if (url.username || url.password || url.port) return false;
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (!segments.includes('sadiq-al-muslim')) return false;
+  if (!url.pathname.toLowerCase().endsWith('.apk')) return false;
+  return true;
+}
+
 interface LatestApiItem {
   repo?: unknown;
   tag?: unknown;
@@ -135,7 +163,7 @@ export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
       return null;
     }
     const version = normalizeVersion(item.tag);
-    if (!version || !item.apkUrl) return null;
+    if (!version || !item.apkUrl || !isValidApkUrl(item.apkUrl)) return null;
     return {
       version,
       tag: item.tag,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { UpdateInstallButton } from '../src/components/UpdateInstallButton';
 
-const APK_URL = 'https://example.com/sadiq-al-muslim-v1.4.18.apk';
+const APK_URL = 'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.10/app-release.apk';
 
 /**
  * 159 (1.4.18) — RED first: ONE shared update button used by both

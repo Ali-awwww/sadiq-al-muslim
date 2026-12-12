@@ -6,6 +6,7 @@ import {
   fetchLatestRelease,
   getUpdateSummary,
   isDismissedToday,
+  isValidApkUrl,
   isNewerVersion,
   normalizeVersion,
 } from '../src/lib/updateCheck';
@@ -34,8 +35,8 @@ function installWindowStub() {
 const LATEST_PAYLOAD = [
   {
     repo: 'sadiq-al-muslim',
-    tag: 'v1.5.9',
-    apkUrl: 'https://example.com/sadiq-al-muslim-v1.5.9.apk',
+    tag: 'v1.5.10',
+    apkUrl: 'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.10/app-release.apk',
     body: 'إصلاحات وتحسينات',
   },
 ];
@@ -136,8 +137,8 @@ describe('updateCheck - checkUpdateForLaunch', () => {
   it('returns the update on a successful fetch, then nothing more today', async () => {
     mockFetchSuccess();
     const first = await checkUpdateForLaunch();
-    expect(first?.version).toBe('1.5.9');
-    expect(first?.apkUrl).toContain('v1.5.9');
+    expect(first?.version).toBe('1.5.10');
+    expect(first?.apkUrl).toContain('v1.5.10');
     // Second launch the same day: already checked today.
     const second = await checkUpdateForLaunch();
     expect(second).toBeNull();
@@ -152,7 +153,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
           {
             repo: 'sadiq-al-muslim',
             tag: 'v1.5.0',
-            apkUrl: 'https://example.com/app.apk',
+            apkUrl: 'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.0/app-release.apk',
             body: '',
           },
         ],
@@ -169,7 +170,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     // Connection returns later the same day: the check runs again.
     mockFetchSuccess();
     const retry = await checkUpdateForLaunch();
-    expect(retry?.version).toBe('1.5.9');
+    expect(retry?.version).toBe('1.5.10');
   });
 
   it('requests only this repo via ?repo=sadiq-al-muslim', async () => {
@@ -179,7 +180,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
     const latest = await fetchLatestRelease();
-    expect(latest?.version).toBe('1.5.9');
+    expect(latest?.version).toBe('1.5.10');
     expect(fetchMock).toHaveBeenCalledWith(
       'https://apps-showcase.pages.dev/api/latest?repo=sadiq-al-muslim',
       expect.objectContaining({ signal: expect.anything() })
@@ -188,7 +189,70 @@ describe('updateCheck - checkUpdateForLaunch', () => {
 
   it('returns null when the update was dismissed for today', async () => {
     mockFetchSuccess();
-    dismissUpdateForToday('1.5.9');
+    dismissUpdateForToday('1.5.10');
     expect(await checkUpdateForLaunch()).toBeNull();
+  });
+});
+
+describe('updateCheck - isValidApkUrl', () => {
+  it('accepts the real GitHub release APK URL', () => {
+    expect(
+      isValidApkUrl(
+        'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.10/app-release.apk'
+      )
+    ).toBe(true);
+    expect(
+      isValidApkUrl(
+        'https://objects.githubusercontent.com/sadiq-al-muslim/app-release.apk'
+      )
+    ).toBe(true);
+  });
+
+  it('rejects http, foreign hosts, wrong repo path and non-apk suffix', () => {
+    expect(
+      isValidApkUrl(
+        'http://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.10/app-release.apk'
+      )
+    ).toBe(false);
+    expect(
+      isValidApkUrl('https://example.com/sadiq-al-muslim/app-release.apk')
+    ).toBe(false);
+    expect(
+      isValidApkUrl(
+        'https://github.com/Ali-awwww/other-app/releases/download/v1.5.10/app-release.apk'
+      )
+    ).toBe(false);
+    expect(
+      isValidApkUrl(
+        'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.5.10/app-release.zip'
+      )
+    ).toBe(false);
+    expect(
+      isValidApkUrl(
+        'https://github.com@evil.example/sadiq-al-muslim/app-release.apk'
+      )
+    ).toBe(false);
+    expect(isValidApkUrl('not a url')).toBe(false);
+    expect(isValidApkUrl('')).toBe(false);
+  });
+
+  it('fetchLatestRelease returns null for a forged apkUrl', async () => {
+    installWindowStub();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => [
+          {
+            repo: 'sadiq-al-muslim',
+            tag: 'v9.9.9',
+            apkUrl: 'https://evil.example/sadiq-al-muslim/app-release.apk',
+            body: '',
+          },
+        ],
+      }))
+    );
+    expect(await fetchLatestRelease()).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

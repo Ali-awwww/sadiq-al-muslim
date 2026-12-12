@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isValidApkUrl } from '../lib/updateCheck';
 
 /**
  * زر «تحديث» المشترك (159، 1.4.18) — يستخدمه App.tsx (بطاقة
@@ -43,6 +44,15 @@ export function UpdateInstallButton({
   }, []);
 
   const startInstall = () => {
+    // دفاع ثانٍ عند نقطة الفتح نفسها: رابط لا يجتاز تحقق
+    // https/المضيف/المسار/.apk لا يُفتح أبداً، ويظهر البديل
+    // (المعرض) بدلاً منه.
+    if (!isValidApkUrl(apkUrl)) {
+      setDismissed(false);
+      setStarted(true);
+      setShowFallback(true);
+      return;
+    }
     // قيمة الإرجاع لا تُقرأ: مع noopener ترجع null حتى عند نجاح
     // الفتح، فاعتبارها منعاً ادعاء كاذب (2-7).
     window.open(apkUrl, '_blank', 'noopener,noreferrer');
