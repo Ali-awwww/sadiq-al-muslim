@@ -6,9 +6,9 @@ name: Android release (signed APK)
 #
 # الأسرار المطلوبة في المستودع:
 #   ANDROID_KEYSTORE_BASE64 : نسخة base64 من الـ Keystore (ملف release.keystore)
-#   KEYSTORE_PASSWORD       : كلمة مرور مخزن المفاتيح
+#   KEYSTORE_PASSWORD       : كلمة مرور الـ Keystore (سرّ في إعدادات المستودع فقط)
 #   KEY_ALIAS               : upload
-#   KEY_PASSWORD            : كلمة مرور المفتاح
+#   KEY_PASSWORD            : كلمة مرور المفتاح (سرّ في إعدادات المستودع فقط)
 # تُجهَّز هذه الأسرار مرة واحدة من أثر سير عمل generate-keystore.yml،
 # ولا يُلتزم الـ Keystore ولا كلمات المرور في المستودع أبداً.
 # ملاحظة: لا يمكن استخدام سياق secrets في شروط if في GitHub Actions،
