@@ -73,3 +73,7 @@
    ```bash
    npm run lint
    ```
+
+---
+
+© 2026 Ali Abu Mu'adh — All rights reserved.
