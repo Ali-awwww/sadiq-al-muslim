@@ -1,7 +1,7 @@
 name: Android release (signed APK)
 
 # يبني APK موقّعاً للإصدار من مشروع Android، ويتحقق أن توقيعه وبصمته
-# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.5.10
+# SHA-256 يطابقان الـ Keystore الجديد، ثم ينشئ إصدار GitHub v1.6.0
 # مرفقاً به الـ APK عند طلب ذلك.
 #
 # الأسرار المطلوبة في المستودع:
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'إنشاء إصدار GitHub v1.5.10 مرفقاً به الـ APK؟'
+        description: 'إنشاء إصدار GitHub v1.6.0 مرفقاً به الـ APK؟'
         required: true
         type: boolean
         default: true
@@ -27,7 +27,7 @@ on:
         description: 'وسم الإصدار'
         required: true
         type: string
-        default: v1.5.10
+        default: v1.6.0
   push:
     branches: [main]
     paths:
@@ -109,7 +109,7 @@ jobs:
           # ثم حارس صريح يفشل التشغيل إن تغيّر القفل بأي شكل.
           LOCK_BEFORE=$(sha256sum package-lock.json | cut -d' ' -f1)
           MISSING=""
-          for spec in "@capacitor/core@8.6.3" "@capacitor/cli@8.6.3" "@capacitor/android@8.6.3" "@capacitor/local-notifications@8.3.1"; do
+          for spec in "@capacitor/core@8.6.3" "@capacitor/cli@8.6.3" "@capacitor/android@8.6.3" "@capacitor/local-notifications@8.3.1" "@capacitor/geolocation@8.2.6"; do
             name="${spec%@*}"
             want="${spec##*@}"
             have=$(node -p "try { require('./node_modules/${name}/package.json').version } catch { '' }" 2>/dev/null || true)
@@ -203,11 +203,11 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
-          name: sadiq-al-muslim-v1.5.10-apk
+          name: sadiq-al-muslim-v1.6.0-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Create GitHub release v1.5.10
+      - name: Create GitHub release v1.6.0
         if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
