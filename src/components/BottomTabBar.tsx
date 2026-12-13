@@ -1,4 +1,11 @@
-import { BookOpen, BookOpenText, CheckCircle2, Headphones, Settings } from 'lucide-react';
+import {
+  BookOpen,
+  BookOpenText,
+  CheckCircle2,
+  Headphones,
+  Settings,
+  Sunrise,
+} from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { AppTab } from '../types/quran';
 
@@ -9,6 +16,7 @@ interface BottomTabBarProps {
 
 const TABS: Array<{ id: AppTab; label: string; icon: typeof BookOpen }> = [
   { id: 'mushaf', label: 'المصحف', icon: BookOpen },
+  { id: 'daily', label: 'يومي', icon: Sunrise },
   { id: 'reciters', label: 'القرّاء', icon: Headphones },
   { id: 'understanding', label: 'التفسير', icon: BookOpenText },
   { id: 'khatma', label: 'الختمة', icon: CheckCircle2 },
@@ -42,7 +50,7 @@ export function BottomTabBar({ activeTab, onSelectTab }: BottomTabBarProps) {
       aria-label="التنقل الرئيسي"
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-black/95 pb-safe"
     >
-      <div className="px-safe-inline mx-auto grid min-h-15 max-w-4xl grid-cols-5 items-center">
+      <div className="px-safe-inline mx-auto grid min-h-15 max-w-4xl grid-cols-6 items-center">
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

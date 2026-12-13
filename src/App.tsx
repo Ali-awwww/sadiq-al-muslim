@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BottomTabBar } from './components/BottomTabBar';
+import { DailyView } from './components/DailyView';
 import { KhatmaView } from './components/KhatmaView';
 import { MiniPlayer } from './components/MiniPlayer';
 import { MushafReader } from './components/MushafReader';
@@ -22,6 +23,17 @@ import {
   wirdReminderText,
 } from './lib/nativeReminders';
 import { isOnboardingDone, ONBOARDING_DONE_KEY } from './lib/onboarding';
+import {
+  emptyAdhkarProgress,
+  isValidAdhkarProgress,
+} from './lib/adhkar';
+import type { AdhkarProgress } from './lib/adhkar';
+import { syncPrayerNotifications } from './lib/prayerNotifications';
+import {
+  DEFAULT_PRAYER_SETTINGS,
+  isValidPrayerSettings,
+} from './lib/prayerTimes';
+import type { PrayerSettings } from './lib/prayerTimes';
 import { checkUpdateForLaunch, dismissUpdateForToday, getUpdateSummary } from './lib/updateCheck';
 import type { UpdateInfo } from './lib/updateCheck';
 import type {
@@ -148,6 +160,7 @@ function isValidKhatma(v: unknown): boolean {
 
 const TAB_TITLES: Record<AppTab, string> = {
   mushaf: 'المصحف',
+  daily: 'يومي',
   reciters: 'القرّاء',
   understanding: 'التفسير',
   khatma: 'الختمة',
@@ -195,6 +208,27 @@ function AppShell() {
     DEFAULT_KHATMA,
     isValidKhatma
   );
+
+  const [prayerSettings, setPrayerSettings] =
+    useLocalStorage<PrayerSettings>(
+      'sadiq_prayer_settings_v1',
+      DEFAULT_PRAYER_SETTINGS,
+      isValidPrayerSettings
+    );
+  const [adhkarProgress, setAdhkarProgress] =
+    useLocalStorage<AdhkarProgress>(
+      'sadiq_adhkar_progress_v1',
+      emptyAdhkarProgress(),
+      isValidAdhkarProgress
+    );
+
+  // تنبيهات الصلاة: إعادة جدولة سبعة الأيام عند فتح التطبيق
+  // وعند كل تغيير في الإعدادات ما دام التنبيه مفعّلاً (الإيقاف
+  // نفسه يُلغى من قسم المواقيت لحظة الضغط).
+  useEffect(() => {
+    if (!prayerSettings.notificationsEnabled) return;
+    void syncPrayerNotifications(prayerSettings);
+  }, [prayerSettings]);
 
   const [pageZoom, setPageZoom] = useLocalStorage<number>(
     'sadiq_mushaf_zoom_v1',
@@ -687,6 +721,15 @@ function AppShell() {
         />
       )}
 
+      {activeTab === 'daily' && (
+        <DailyView
+          prayerSettings={prayerSettings}
+          onUpdatePrayerSettings={setPrayerSettings}
+          adhkarProgress={adhkarProgress}
+          onUpdateAdhkarProgress={setAdhkarProgress}
+        />
+      )}
+
       {activeTab === 'reciters' && (
         <RecitersView
           reciters={reciters}
@@ -724,6 +767,8 @@ function AppShell() {
           onJumpToPage={handleJumpToPageFromKhatma}
           isDark={isDark}
           meta={meta}
+          prayerSettings={prayerSettings}
+          onOpenDaily={() => selectTab('daily')}
         />
       )}
 

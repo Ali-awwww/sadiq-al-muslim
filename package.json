@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "1.5.10",
+  "version": "1.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -16,6 +16,7 @@
     "@capacitor/android": "^8",
     "@capacitor/cli": "^8",
     "@capacitor/core": "^8",
+    "@capacitor/geolocation": "^8.2.6",
     "@capacitor/local-notifications": "^8",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",

@@ -1,4 +1,10 @@
-export type AppTab = 'mushaf' | 'reciters' | 'understanding' | 'khatma' | 'settings';
+export type AppTab =
+  | 'mushaf'
+  | 'daily'
+  | 'reciters'
+  | 'understanding'
+  | 'khatma'
+  | 'settings';
 
 export type ThemeMode = 'light' | 'sepia' | 'dark' | 'system';
 

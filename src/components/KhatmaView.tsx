@@ -46,6 +46,13 @@ import {
   toArabicDigits,
 } from '../lib/arabic';
 import { shareAyahAsImage } from '../lib/shareImage';
+import {
+  countdownLabel,
+  formatPrayerClock,
+  nextPrayer,
+  PRAYER_NAMES,
+} from '../lib/prayerTimes';
+import type { PrayerSettings } from '../lib/prayerTimes';
 import type { Ayah, KhatmaState, LastReadPosition, QuranMeta } from '../types/quran';
 
 type ReminderNoticeKey = 'daily' | 'second' | 'evening' | 'test';
@@ -74,6 +81,9 @@ interface KhatmaViewProps {
   isDark: boolean;
   /** الـ meta لاشتقاق بدايات الأجزاء؛ بلا meta يُستخدم جدول المصحف المدني. */
   meta?: QuranMeta | null;
+  /** إعدادات المواقيت لبطاقة الصلاة القادمة (ترابط الأقسام). */
+  prayerSettings?: PrayerSettings;
+  onOpenDaily?: () => void;
 }
 
 export function KhatmaView({
@@ -83,7 +93,18 @@ export function KhatmaView({
   onJumpToPage,
   isDark,
   meta,
+  prayerSettings,
+  onOpenDaily,
 }: KhatmaViewProps) {
+  // نبضة دقيقة لبطاقة الصلاة القادمة.
+  const [prayerNow, setPrayerNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setPrayerNow(new Date()), 30000);
+    return () => clearInterval(id);
+  }, []);
+  const upcomingPrayer = prayerSettings
+    ? nextPrayer(prayerNow, prayerSettings)
+    : null;
   const [ayahOfDay, setAyahOfDay] = useState<Ayah | null>(null);
   const [ayahLoading, setAyahLoading] = useState(true);
   const [ayahError, setAyahError] = useState<string | null>(null);
@@ -542,6 +563,23 @@ export function KhatmaView({
           الختمة
         </h1>
       </header>
+
+      {upcomingPrayer && onOpenDaily && (
+        <button
+          type="button"
+          onClick={onOpenDaily}
+          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border border-neutral-200 px-5 py-3 text-start dark:border-neutral-800"
+        >
+          <span className="text-sm font-bold text-black dark:text-white">
+            الصلاة القادمة: {PRAYER_NAMES[upcomingPrayer.id]}
+            {upcomingPrayer.isTomorrow ? ' غداً' : ''}
+          </span>
+          <span className="text-sm font-semibold text-neutral-500 tabular-nums dark:text-neutral-400">
+            {formatPrayerClock(upcomingPrayer.at)} ·{' '}
+            {countdownLabel(upcomingPrayer.at.getTime() - prayerNow.getTime())}
+          </span>
+        </button>
+      )}
 
       {/* Ayah of the Day */}
       <section className="mushaf-page-surface rounded-2xl border border-neutral-200 dark:border-neutral-800 p-5 sm:p-6">
