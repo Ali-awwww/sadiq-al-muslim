@@ -217,11 +217,16 @@ export function computePrayerTimes(
     fixHour(12 - sunPosition(jd + portion).equation);
 
   /** ساعة بلوغ الشمس انخفاض `angle` تحت الأفق (قبل الزوال أو بعده). */
-  const angleTime = (angle: number, portion: number, beforeNoon: boolean) => {
+  const angleTime = (
+    angle: number,
+    portion: number,
+    beforeNoon: boolean,
+    lat: number = latitude
+  ) => {
     const { declination } = sunPosition(jd + portion);
     const cosH =
-      (-Math.sin(rad(angle)) - Math.sin(rad(declination)) * Math.sin(rad(latitude))) /
-      (Math.cos(rad(declination)) * Math.cos(rad(latitude)));
+      (-Math.sin(rad(angle)) - Math.sin(rad(declination)) * Math.sin(rad(lat))) /
+      (Math.cos(rad(declination)) * Math.cos(rad(lat)));
     if (cosH < -1 || cosH > 1) return Number.NaN;
     const hourAngle = deg(Math.acos(cosH)) / 15;
     return midDay(portion) + (beforeNoon ? -hourAngle : hourAngle);
@@ -256,6 +261,28 @@ export function computePrayerTimes(
         ? Number.NaN // يُشتق من المغرب أدناه
         : angleTime(params.ishaAngle ?? 17, portions.isha, false),
   };
+
+  // المناطق القطبية: إن لم تشرق الشمس أو لم تغرب أصلاً (نهار أو
+  // ليل قطبي) حُسب الشروق والمغرب والعصر بأقرب خط عرض معتدل
+  // (48.5°) فلا يظهر وقت غير صالح أبداً.
+  const polarLat = latitude >= 0 ? 48.5 : -48.5;
+  if (!Number.isFinite(hours.sunrise)) {
+    hours.sunrise = angleTime(0.833, portions.sunrise, true, polarLat);
+  }
+  if (!Number.isFinite(hours.maghrib)) {
+    hours.maghrib = angleTime(0.833, portions.maghrib, false, polarLat);
+  }
+  if (!Number.isFinite(hours.asr)) {
+    const { declination } = sunPosition(jd + portions.asr);
+    const asrAngle = -deg(
+      Math.atan(
+        1 /
+          ((asrMadhab === 'hanafi' ? 2 : 1) +
+            Math.tan(rad(Math.abs(polarLat - declination))))
+      )
+    );
+    hours.asr = angleTime(asrAngle, portions.asr, false, polarLat);
+  }
 
   // خطوط العرض العالية: إن لم تبلغ الشمس الزاوية قُسّم الليل
   // بنسبة الزاوية (angle-based) فلا يظهر وقت فارغ أبداً.
