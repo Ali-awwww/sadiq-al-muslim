@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import {
+  correctDailyGoal,
   isValidDailyGoal,
   isValidReminderTime,
   nextOnboardingStep,
@@ -262,10 +263,13 @@ export function OnboardingWizard({
                   type="number"
                   min={1}
                   max={100}
+                  step={1}
                   value={dailyGoal}
                   onChange={(e) => {
                     const raw = Number(e.target.value);
-                    const corrected = Math.max(1, Math.min(100, raw || 1));
+                    // كونان 6: تقريب لعدد صحيح قبل العرض والحفظ،
+                    // فتطابق رسالة التصحيح ما يُحفظ عند الإنهاء.
+                    const corrected = correctDailyGoal(raw);
                     setDailyGoal(corrected);
                     setGoalCorrection(
                       isValidDailyGoal(raw)

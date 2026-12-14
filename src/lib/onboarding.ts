@@ -33,3 +33,15 @@ export function isValidReminderTime(value: string): boolean {
 export function isValidDailyGoal(value: number): boolean {
   return Number.isInteger(value) && value >= 1 && value <= 100;
 }
+
+/**
+ * يصحّح هدفاً يومياً مدخلاً إلى عدد صحيح صالح للحفظ (كونان 6):
+ * يُقرَّب لأقرب عدد صحيح ثم يُقصّ بين 1 و100، فلا يبقى عشري
+ * مثل 4.5 تعلن رسالة التصحيح بقاءه ثم يُستبدل بالافتراضي عند
+ * الإنهاء. القيمة غير العددية تصبح 1. الناتج دائماً يحقق
+ * isValidDailyGoal، فما يُعرض في الرسالة هو ما يُحفظ فعلاً.
+ */
+export function correctDailyGoal(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(1, Math.min(100, Math.round(value)));
+}
