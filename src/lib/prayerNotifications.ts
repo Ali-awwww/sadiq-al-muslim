@@ -114,7 +114,7 @@ export async function syncPrayerNotifications(
       OBLIGATORY.forEach((prayerId, index) => {
         const at = day.times[prayerId];
         const id = PRAYER_NOTIFICATION_BASE_ID + dayOffset * OBLIGATORY.length + index;
-        if (at.getTime() <= now.getTime()) return;
+        if (!Number.isFinite(at.getTime()) || at.getTime() <= now.getTime()) return;
         scheduledIds.add(id);
         toSchedule.push({
           id,
