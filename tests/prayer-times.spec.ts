@@ -161,3 +161,14 @@ describe('countdown label', () => {
     expect(countdownLabel(0)).toContain('الآن');
   });
 });
+
+describe('polar latitudes', () => {
+  it('produces valid times at latitude 78 in June and December', () => {
+    for (const date of [new Date(2026, 5, 21), new Date(2026, 11, 21)]) {
+      const day = computePrayerTimes(date, 78, 15, 'mwl', 'shafi', 1);
+      for (const id of Object.keys(day.times) as PrayerId[]) {
+        expect(Number.isFinite(day.times[id].getTime()), `${date} ${id}`).toBe(true);
+      }
+    }
+  });
+});
