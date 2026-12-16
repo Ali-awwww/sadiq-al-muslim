@@ -46,6 +46,12 @@ on:
 permissions:
   contents: write
 
+# تشغيلات الإصدار متسلسلة: دفعان متزامنان لا يتسابقان على إنشاء
+# الإصدار نفسه (الثاني يجد الإصدار موجوداً فيتخطى بهدوء).
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
 jobs:
   build-release:
     runs-on: ubuntu-latest
@@ -208,7 +214,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub release v1.6.3
-        if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
+        if: ${{ (github.event_name == 'push' || inputs.create_release) && steps.verify.outputs.sha256 != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
@@ -217,8 +223,21 @@ jobs:
         # يُستبدل مكانا __TAG__ و__SHA256__ فقط ثم يُمرَّر الملف
         # إلى gh release create بـ --notes-file.
         run: |
+          # عند الدفع إلى main لا مدخلات: الوسم يُشتق من إصدار
+          # package.json، والإصدار يُنشأ فقط إن لم يوجد بعد —
+          # فكل رفع إصدار ينشر نفسه ودلتاه تلقائياً، ودفع لاحق
+          # بنفس الإصدار يتخطى بهدوء دون إصدار مكرر.
+          if [ -z "${RELEASE_TAG}" ]; then
+            PKG_VERSION=$(grep -m1 '"version"' package.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')
+            RELEASE_TAG="v${PKG_VERSION}"
+          fi
+          if gh release view "${RELEASE_TAG}" > /dev/null 2>&1; then
+            echo "Release ${RELEASE_TAG} already exists; skipping."
+            exit 0
+          fi
           sed -e "s|__TAG__|${RELEASE_TAG}|g" -e "s|__SHA256__|${CERT_SHA256}|g" RELEASE_NOTES.md > release-notes.md
           gh release create "${RELEASE_TAG}" \
+            --target "${GITHUB_SHA}" \
             --title "صديق المسلم ${RELEASE_TAG}" \
             --notes-file release-notes.md \
             android/app/build/outputs/apk/release/app-release.apk
