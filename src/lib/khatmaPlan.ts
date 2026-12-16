@@ -83,8 +83,13 @@ export interface KhatmaPlanStatus {
   startedOn: string;
   /** الأيام المنقضية منذ بدء الخطة (0 في يوم البدء). */
   daysElapsed: number;
-  /** الأيام الباقية حتى نهاية المدة (0 عند انتهائها). */
+  /** الأيام الباقية حتى نهاية المدة (0 عند انتهائها، لا سالبة أبداً). */
   daysLeft: number;
+  /**
+   * الأيام المنقضية بعد نهاية المدة وبقيت صفحات (0 في أول يوم
+   * بعد النهاية، و0 ما دامت الخطة جارية أو اكتملت الختمة).
+   */
+  daysOverdue: number;
   /** الصفحات المتوقع إنجازها حتى اليوم بخط مستقيم من نقطة البدء. */
   expectedPages: number;
   /** الصفحات المنجزة فعلاً. */
@@ -139,6 +144,10 @@ export function getKhatmaPlanStatus(
     startedOn,
     daysElapsed,
     daysLeft,
+    // العدّاد لا يتجاوز المدة ولا يعلق عند «بقي ٠»: ما بعد
+    // النهاية يُقاس أياماً منقضية منذ الانتهاء (1.6.3).
+    daysOverdue:
+      remaining > 0 ? Math.max(0, daysElapsed - planDays) : 0,
     expectedPages,
     actualPages,
     pagesDiff: actualPages - expectedPages,

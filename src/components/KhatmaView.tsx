@@ -895,6 +895,19 @@ export function KhatmaView({
               <p className="font-bold text-black dark:text-white">
                 اكتملت الختمة — تقبّل الله منك.
               </p>
+            ) : planStatus.isOverdue ? (
+              // خطة منتهية (1.6.3): لا «اليوم ٤١ من ٣٠» ولا «بقي ٠»
+              // عالق — حالة صادقة واحدة: متى انتهت، وكم بقي، وما
+              // الخطوة التالية (مدة جديدة أعلاه أو إلغاء الخطة).
+              <>
+                <p className="tabular-nums font-bold text-black dark:text-white">
+                  {planStatus.daysOverdue > 0
+                    ? `انتهت مدة الخطة منذ ${daysLabel(planStatus.daysOverdue)}`
+                    : 'انتهت مدة الخطة اليوم'}
+                  {` · بقي ${pagesLabel(604 - planStatus.actualPages)}`}
+                </p>
+                <p>اختر مدة جديدة أعلاه لبدء خطة جديدة، أو ألغِ الخطة.</p>
+              </>
             ) : (
               <>
                 <p className="tabular-nums">
@@ -910,9 +923,7 @@ export function KhatmaView({
                       : 'على الخطة تماماً'}
                   {' · '}
                   <span className="font-bold text-black dark:text-white">
-                    {planStatus.isOverdue
-                      ? `انتهت مدة الخطة — بقي ${pagesLabel(604 - planStatus.actualPages)}`
-                      : `للحاق بالخطة: ${pagesLabel(planStatus.dailyNeeded)}/يوم`}
+                    {`للحاق بالخطة: ${pagesLabel(planStatus.dailyNeeded)}/يوم`}
                   </span>
                 </p>
               </>
