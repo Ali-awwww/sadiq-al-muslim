@@ -84,24 +84,23 @@ function SleepRemainingText() {
 
 
 /**
- * رقائق مدد مؤقت النوم: تظليل المدة المختارة يحتاج المتبقي
- * (سياق الزمن) — معزولة حتى لا يعيد جسم المشغّل الرندر كل ثانية.
+ * رقائق مدد مؤقت النوم: المضيئة هي المدة المختارة كما اختيرت
+ * (كونان 1.6.2) لا المتبقي — اختيار ٣٠ ثم مرور ١٥ كان يُضيء
+ * شريحة ١٥. المتبقي يُعرض في نص الحالة وحده.
  */
 function SleepMinuteChips({
-  sleepActive,
+  selectedMinutes,
   chip,
   onPick,
 }: {
-  sleepActive: boolean;
+  selectedMinutes: number | null;
   chip: (active: boolean) => string;
   onPick: (minutes: number) => void;
 }) {
-  const { sleepTimerRemainingMs } = useAudioTime();
   return (
     <>
       {SLEEP_TIMER_OPTIONS_MINUTES.map((minutes) => {
-        const selected =
-          sleepActive && Math.round(sleepTimerRemainingMs / 60000) === minutes;
+        const selected = selectedMinutes === minutes;
         return (
           <button
             key={minutes}
@@ -140,6 +139,7 @@ export function MiniPlayer() {
     playbackSpeed,
     setPlaybackSpeed,
     sleepTimerEndsAt,
+    sleepTimerMinutes,
     setSleepTimer,
     sleepEndOfSurah,
     setSleepEndOfSurah,
@@ -505,7 +505,7 @@ export function MiniPlayer() {
             <p className="mb-2 text-xs font-bold text-black dark:text-white">مؤقت النوم — إيقاف التلاوة بعد مدة</p>
             <div className="flex flex-wrap gap-1.5">
               <SleepMinuteChips
-                sleepActive={sleepActive}
+                selectedMinutes={sleepActive ? sleepTimerMinutes : null}
                 chip={chip}
                 onPick={(minutes) => {
                   setSleepTimer(minutes);

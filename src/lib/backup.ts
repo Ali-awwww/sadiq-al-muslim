@@ -26,6 +26,7 @@ import {
   resolveRestoredSleep,
   SLEEP_MODE_KEY,
   SLEEP_TIMER_KEY,
+  SLEEP_TIMER_MINUTES_KEY,
 } from './audioPlayback';
 import { FAVOURITE_SURAHS_KEY, SURAH_PLAYLISTS_KEY } from './playlists';
 import { RESUME_BY_SURAH_KEY } from './resumeReading';
@@ -49,6 +50,7 @@ export const BACKUP_KEYS = [
   RESUME_BY_SURAH_KEY,
   SLEEP_MODE_KEY,
   SLEEP_TIMER_KEY,
+  SLEEP_TIMER_MINUTES_KEY,
 ] as const;
 
 export interface BackupFile {
@@ -214,7 +216,8 @@ function validateKhatmaValue(value: unknown): void {
 function normalizeSleepBackup(out: Record<string, unknown>): void {
   const hasMode = SLEEP_MODE_KEY in out;
   const hasTimer = SLEEP_TIMER_KEY in out;
-  if (!hasMode && !hasTimer) return;
+  const hasMinutes = SLEEP_TIMER_MINUTES_KEY in out;
+  if (!hasMode && !hasTimer && !hasMinutes) return;
   let modeRaw: unknown = out[SLEEP_MODE_KEY];
   if (typeof modeRaw === 'string') {
     try {
@@ -224,14 +227,27 @@ function normalizeSleepBackup(out: Record<string, unknown>): void {
       // نص خام أصلاً.
     }
   }
-  const resolved = resolveRestoredSleep(modeRaw, out[SLEEP_TIMER_KEY]);
+  const resolved = resolveRestoredSleep(
+    modeRaw,
+    out[SLEEP_TIMER_KEY],
+    Date.now(),
+    out[SLEEP_TIMER_MINUTES_KEY]
+  );
   if (resolved.endOfSurah) {
     out[SLEEP_MODE_KEY] = 'endOfSurah';
     delete out[SLEEP_TIMER_KEY];
+    delete out[SLEEP_TIMER_MINUTES_KEY];
   } else {
     delete out[SLEEP_MODE_KEY];
-    if (resolved.endsAt === null) delete out[SLEEP_TIMER_KEY];
-    else out[SLEEP_TIMER_KEY] = resolved.endsAt;
+    if (resolved.endsAt === null) {
+      delete out[SLEEP_TIMER_KEY];
+      delete out[SLEEP_TIMER_MINUTES_KEY];
+    } else {
+      out[SLEEP_TIMER_KEY] = resolved.endsAt;
+      // المدة المختارة تبقى فقط إن كانت خياراً صحيحاً لمؤقت حي.
+      if (resolved.minutes === null) delete out[SLEEP_TIMER_MINUTES_KEY];
+      else out[SLEEP_TIMER_MINUTES_KEY] = resolved.minutes;
+    }
   }
 }
 
@@ -329,10 +345,14 @@ export function writeBackupDataToStorage(
   // التخزين، فلا يجتمع الوضعان بعد الاستيراد.
   const removals: string[] = [];
   if (SLEEP_MODE_KEY in data && !(SLEEP_TIMER_KEY in data)) {
-    removals.push(SLEEP_TIMER_KEY);
+    removals.push(SLEEP_TIMER_KEY, SLEEP_TIMER_MINUTES_KEY);
   }
   if (SLEEP_TIMER_KEY in data && !(SLEEP_MODE_KEY in data)) {
     removals.push(SLEEP_MODE_KEY);
+  }
+  // مؤقت مستورد بلا مدة مختارة: مدة المؤقت القديم لا تلتصق به.
+  if (SLEEP_TIMER_KEY in data && !(SLEEP_TIMER_MINUTES_KEY in data)) {
+    removals.push(SLEEP_TIMER_MINUTES_KEY);
   }
   const previous = new Map<string, string | null>(
     [...entries.map(([key]) => key), ...removals].map((key) => [

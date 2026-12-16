@@ -12,6 +12,7 @@ import {
   PLAYBACK_SPEED_KEY,
   SLEEP_MODE_KEY,
   SLEEP_TIMER_KEY,
+  SLEEP_TIMER_MINUTES_KEY,
   decideOnEnded,
   getAyahRangeBounds,
   isSleepTimerExpired,
@@ -19,6 +20,7 @@ import {
   normalizeRepeatSettings,
   parsePlaybackSpeed,
   parseSleepMode,
+  parseSleepTimerMinutes,
   resolveRestoredSleep,
   repeatCheckOutcome,
   shiftSleepTimerEndsAt,
@@ -171,6 +173,8 @@ export interface AudioContextValue {
   setPlaybackSpeed: (speed: number) => void;
   /** لحظة انتهاء مؤقت النوم (epoch ms) أو null عند غيابه. */
   sleepTimerEndsAt: number | null;
+  /** المدة المختارة بالدقائق كما اختيرت (لا المتبقي)، أو null. */
+  sleepTimerMinutes: number | null;
   /** يضبط مؤقت نوم بالدقائق، أو null للإلغاء. */
   setSleepTimer: (minutes: number | null) => void;
   /** إيقاف التلاوة عند نهاية السورة الحالية (175) بدل مؤقت الدقائق. */
@@ -264,7 +268,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       // إلى ٦٠ دقيقة — استيراد قديم/مصنوع لا يفعّل الوضعين.
       const { endsAt } = resolveRestoredSleep(
         localStorage.getItem(SLEEP_MODE_KEY),
-        localStorage.getItem(SLEEP_TIMER_KEY)
+        localStorage.getItem(SLEEP_TIMER_KEY),
+        Date.now(),
+        localStorage.getItem(SLEEP_TIMER_MINUTES_KEY)
       );
       if (endsAt !== null) {
         sleepEndsAtRef.current = endsAt;
@@ -278,6 +284,22 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   });
   const [sleepRemainingMs, setSleepRemainingMs] = useState<number>(() =>
     sleepTimerRemainingMs(sleepEndsAtRef.current)
+  );
+  // المدة المختارة (كونان 1.6.2): تُستعاد مع المؤقت فتُضيء
+  // شريحتها هي، لا شريحة المتبقي.
+  const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | null>(
+    () => {
+      try {
+        return resolveRestoredSleep(
+          localStorage.getItem(SLEEP_MODE_KEY),
+          localStorage.getItem(SLEEP_TIMER_KEY),
+          Date.now(),
+          localStorage.getItem(SLEEP_TIMER_MINUTES_KEY)
+        ).minutes;
+      } catch {
+        return null;
+      }
+    }
   );
 
   // إيقاف التلاوة عند نهاية السورة (175): وضع حدثي لا زمني، محفوظ
@@ -370,11 +392,20 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       endsAt !== null && (!audio || audio.paused) ? Date.now() : null;
     setSleepTimerEndsAt(endsAt);
     setSleepRemainingMs(sleepTimerRemainingMs(endsAt));
+    const chosenMinutes =
+      endsAt === null ? null : parseSleepTimerMinutes(minutes);
+    setSleepTimerMinutes(chosenMinutes);
     writeLocalStorage(() => {
       if (endsAt === null) {
         localStorage.removeItem(SLEEP_TIMER_KEY);
+        localStorage.removeItem(SLEEP_TIMER_MINUTES_KEY);
       } else {
         localStorage.setItem(SLEEP_TIMER_KEY, String(endsAt));
+        if (chosenMinutes === null) {
+          localStorage.removeItem(SLEEP_TIMER_MINUTES_KEY);
+        } else {
+          localStorage.setItem(SLEEP_TIMER_MINUTES_KEY, String(chosenMinutes));
+        }
       }
     });
     // مؤقت الدقائق والإيقاف عند نهاية السورة وضعان متنافيان (175):
@@ -1317,6 +1348,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       playbackSpeed,
       setPlaybackSpeed,
       sleepTimerEndsAt,
+      sleepTimerMinutes,
       setSleepTimer,
       sleepEndOfSurah,
       setSleepEndOfSurah,
@@ -1355,6 +1387,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       playbackSpeed,
       setPlaybackSpeed,
       sleepTimerEndsAt,
+      sleepTimerMinutes,
       sleepRemainingMs,
       setSleepTimer,
       sleepEndOfSurah,

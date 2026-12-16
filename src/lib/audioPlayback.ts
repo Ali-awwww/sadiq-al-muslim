@@ -154,6 +154,25 @@ export const REPEAT_GAP_OPTIONS_SECONDS = [0, 2, 5, 10] as const;
 export const PLAYBACK_SPEED_KEY = 'sadiq_playback_speed_v1';
 /** يخزن لحظة انتهاء المؤقت (epoch ms) أو يُحذف عند الإلغاء. */
 export const SLEEP_TIMER_KEY = 'sadiq_sleep_timer_v1';
+/**
+ * يخزن المدة المختارة بالدقائق (كونان 1.6.2): شريحة المؤقت
+ * تُظهر المدة المختارة لا المتبقي — اختيار ٣٠ ثم مرور ١٥ كان
+ * يُضيء شريحة ١٥. يُحذف مع المؤقت عند الإلغاء.
+ */
+export const SLEEP_TIMER_MINUTES_KEY = 'sadiq_sleep_timer_minutes_v1';
+
+/** يتحقق من مدة مختارة محفوظة — خيار واجهة حرفي فقط، وإلا null. */
+export function parseSleepTimerMinutes(value: unknown): number | null {
+  const n =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : NaN;
+  return (SLEEP_TIMER_OPTIONS_MINUTES as readonly number[]).includes(n)
+    ? n
+    : null;
+}
 
 /** يتحقق من سرعة مخزنة ويعيد 1 عند أي قيمة غير صالحة. */
 export function parsePlaybackSpeed(value: unknown): number {
@@ -188,10 +207,11 @@ export const SLEEP_TIMER_MAX_MINUTES = 60;
 export function resolveRestoredSleep(
   modeRaw: unknown,
   timerRaw: unknown,
-  nowMs: number = Date.now()
-): { endOfSurah: boolean; endsAt: number | null } {
+  nowMs: number = Date.now(),
+  minutesRaw?: unknown
+): { endOfSurah: boolean; endsAt: number | null; minutes: number | null } {
   if (parseSleepMode(modeRaw) === 'endOfSurah') {
-    return { endOfSurah: true, endsAt: null };
+    return { endOfSurah: true, endsAt: null, minutes: null };
   }
   const endsAt =
     typeof timerRaw === 'number'
@@ -200,11 +220,15 @@ export function resolveRestoredSleep(
         ? Number(timerRaw)
         : NaN;
   if (!Number.isFinite(endsAt) || endsAt <= nowMs) {
-    return { endOfSurah: false, endsAt: null };
+    return { endOfSurah: false, endsAt: null, minutes: null };
   }
   return {
     endOfSurah: false,
     endsAt: Math.min(endsAt, nowMs + SLEEP_TIMER_MAX_MINUTES * 60_000),
+    // المدة المختارة تبقى كما اختيرت ولو نقص المتبقي عنها؛
+    // غيابها (مؤقت من إصدار أقدم) يعني لا شريحة مضيئة، لا تخمين
+    // من المتبقي.
+    minutes: parseSleepTimerMinutes(minutesRaw),
   };
 }
 
