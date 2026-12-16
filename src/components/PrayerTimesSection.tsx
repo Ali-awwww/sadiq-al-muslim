@@ -142,14 +142,17 @@ export function PrayerTimesSection({
   const handleToggleNotifications = async () => {
     if (togglingNotifications) return;
     setNotice(null);
+    // حارس الانشغال في المسارين (كونان 2026-12-15): الإيقاف
+    // بلا حارس كان يتيح تفعيلاً يسبق اكتمال الإلغاء.
+    setTogglingNotifications(true);
     if (settings.notificationsEnabled) {
       const off = { ...settings, notificationsEnabled: false };
       onUpdateSettings(() => off);
       await syncPrayerNotifications(off);
+      setTogglingNotifications(false);
       setNotice('تم إيقاف تنبيه دخول وقت الصلاة.');
       return;
     }
-    setTogglingNotifications(true);
     const on = { ...settings, notificationsEnabled: true };
     const ok = await syncPrayerNotifications(on, new Date(), true);
     setTogglingNotifications(false);

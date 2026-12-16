@@ -72,7 +72,38 @@ const ALL_IDS = Array.from(
  * عند رفض الإذن أو غياب الإضافة (الويب) أو أي فشل — فتعرض
  * الواجهة الحقيقة ولا تدّعي تنبيهاً غير موجود.
  */
-export async function syncPrayerNotifications(
+// تسلسل ضد سباق المفتاح (كونان 2026-12-15): إيقاف ثم تفعيل
+// سريعاً كان يتيح للإلغاء المتأخر أن يدهس الجدولة الجديدة.
+let prayerSyncQueue: Promise<unknown> | null = null;
+
+export function syncPrayerNotifications(
+  settings: PrayerSettings,
+  now: Date = new Date(),
+  requestPermission = false
+): Promise<boolean> {
+  const op = () => syncPrayerNotificationsNow(settings, now, requestPermission);
+  let run: Promise<boolean>;
+  if (prayerSyncQueue === null) {
+    try {
+      run = Promise.resolve(op());
+    } catch (err) {
+      run = Promise.reject(err);
+    }
+  } else {
+    run = prayerSyncQueue.then(op, op);
+  }
+  const tail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  prayerSyncQueue = tail;
+  void tail.then(() => {
+    if (prayerSyncQueue === tail) prayerSyncQueue = null;
+  });
+  return run;
+}
+
+async function syncPrayerNotificationsNow(
   settings: PrayerSettings,
   now: Date = new Date(),
   requestPermission = false

@@ -15,7 +15,11 @@ import {
   saveLastAyahOfDay,
   staleAyahOfDayLabel,
 } from '../lib/ayahOfDay';
-import { applyLogPages, getPageLog } from '../lib/khatmaLog';
+import {
+  applyLogPages,
+  countUniqueCompletedPages,
+  getPageLog,
+} from '../lib/khatmaLog';
 import {
   KHATMA_PLAN_DAYS,
   applyKhatmaPlan,
@@ -173,7 +177,7 @@ export function KhatmaView({
 
   const today = getTodayDateString();
   const pagesReadToday = khatma.todayDate === today ? khatma.pagesReadToday : 0;
-  const totalCompleted = khatma.completedPages.length;
+  const totalCompleted = countUniqueCompletedPages(khatma.completedPages);
   const progressPct = Math.min(100, Math.round((totalCompleted / 604) * 100));
   const remainingPages = Math.max(0, 604 - totalCompleted);
   const daysRemaining =

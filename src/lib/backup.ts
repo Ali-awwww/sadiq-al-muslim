@@ -23,6 +23,7 @@
  */
 import {
   PLAYBACK_SPEED_KEY,
+  resolveRestoredSleep,
   SLEEP_MODE_KEY,
   SLEEP_TIMER_KEY,
 } from './audioPlayback';
@@ -138,6 +139,7 @@ export function parseBackupJson(text: string): Record<string, unknown> {
     }
     out[key] = value;
   }
+  normalizeSleepBackup(out);
   if (Object.keys(out).length === 0) {
     throw new Error('ملف النسخة الاحتياطية فارغ — لا بيانات فيه');
   }
@@ -152,10 +154,20 @@ function validateKhatmaValue(value: unknown): void {
   if (!Array.isArray(rec.completedPages)) {
     throw new Error('بيانات الختمة في النسخة الاحتياطية بشكل غير صالح');
   }
+  // (كونان 1.6.2) صفحات فريدة ١..٦٠٤ بسقف طول: صفحة واحدة
+  // مكررة ٦٠٤ مرات كانت تظهر ختمة مكتملة ١٠٠٪.
+  if (rec.completedPages.length > 604) {
+    throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي صفحات أكثر من المصحف');
+  }
+  const seenPages = new Set<number>();
   for (const p of rec.completedPages) {
     if (typeof p !== 'number' || !Number.isInteger(p) || p < 1 || p > 604) {
       throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي صفحة غير صالحة');
     }
+    if (seenPages.has(p)) {
+      throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي صفحة مكررة');
+    }
+    seenPages.add(p);
   }
   // (الجولة ٢، 2-9) صفحات اليوم: عدد صحيح ضمن صفحات المصحف —
   // قيمة مصنوعة فوق 604 كانت تُستعاد وتُعرض كما هي.
@@ -195,6 +207,31 @@ function validateKhatmaValue(value: unknown): void {
     if (typeof c !== 'number' || !Number.isInteger(c) || c < 0 || c > 604) {
       throw new Error('بيانات الختمة في النسخة الاحتياطية تحوي أساس خطة غير صالح');
     }
+  }
+}
+
+/** (كونان 1.6.2) وضع نوم واحد فقط ومؤقت مقصوص إلى ٦٠ دقيقة. */
+function normalizeSleepBackup(out: Record<string, unknown>): void {
+  const hasMode = SLEEP_MODE_KEY in out;
+  const hasTimer = SLEEP_TIMER_KEY in out;
+  if (!hasMode && !hasTimer) return;
+  let modeRaw: unknown = out[SLEEP_MODE_KEY];
+  if (typeof modeRaw === 'string') {
+    try {
+      const unquoted: unknown = JSON.parse(modeRaw);
+      if (typeof unquoted === 'string') modeRaw = unquoted;
+    } catch {
+      // نص خام أصلاً.
+    }
+  }
+  const resolved = resolveRestoredSleep(modeRaw, out[SLEEP_TIMER_KEY]);
+  if (resolved.endOfSurah) {
+    out[SLEEP_MODE_KEY] = 'endOfSurah';
+    delete out[SLEEP_TIMER_KEY];
+  } else {
+    delete out[SLEEP_MODE_KEY];
+    if (resolved.endsAt === null) delete out[SLEEP_TIMER_KEY];
+    else out[SLEEP_TIMER_KEY] = resolved.endsAt;
   }
 }
 
@@ -288,14 +325,30 @@ export function writeBackupDataToStorage(
       return [key, JSON.stringify(value)];
     }
   );
+  // (كونان 1.6.2) استيراد وضع نوم واحد يزيل منافسه القائم في
+  // التخزين، فلا يجتمع الوضعان بعد الاستيراد.
+  const removals: string[] = [];
+  if (SLEEP_MODE_KEY in data && !(SLEEP_TIMER_KEY in data)) {
+    removals.push(SLEEP_TIMER_KEY);
+  }
+  if (SLEEP_TIMER_KEY in data && !(SLEEP_MODE_KEY in data)) {
+    removals.push(SLEEP_MODE_KEY);
+  }
   const previous = new Map<string, string | null>(
-    entries.map(([key]) => [key, storage.getItem(key)])
+    [...entries.map(([key]) => key), ...removals].map((key) => [
+      key,
+      storage.getItem(key),
+    ])
   );
 
   const written: string[] = [];
   try {
     for (const [key, raw] of entries) {
       storage.setItem(key, raw);
+      written.push(key);
+    }
+    for (const key of removals) {
+      storage.removeItem(key);
       written.push(key);
     }
   } catch {

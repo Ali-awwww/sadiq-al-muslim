@@ -44,28 +44,28 @@ export function sanitizeTafsirHtml(rawHtml: string): string {
         const tagName = el.tagName.toUpperCase();
 
         if (!ALLOWED_TAGS.has(tagName)) {
-          // Replace tag with its children
+          // Replace tag with its children — then sanitize the moved
+          // children too (konan 2026-12-15: a wrapper tag used to
+          // smuggle its children past the sanitizer untouched).
           const parent = el.parentNode;
           if (parent) {
-            while (el.firstChild) {
-              parent.insertBefore(el.firstChild, el);
+            const moved = Array.from(el.childNodes);
+            for (const child of moved) {
+              parent.insertBefore(child, el);
             }
             parent.removeChild(el);
+            for (const child of moved) {
+              sanitizeNode(child);
+            }
           }
           return;
         }
 
-        // Clean attributes: remove any on*, javascript:, src, href, style
+        // Keep only class (tafsir display restyles source classes);
+        // every other attribute (on*, href, src, style, ...) goes.
         const attrNames = Array.from(el.attributes).map((a) => a.name);
         for (const attr of attrNames) {
-          const lower = attr.toLowerCase();
-          if (
-            lower.startsWith('on') ||
-            lower === 'src' ||
-            lower === 'href' ||
-            lower === 'action' ||
-            lower === 'style'
-          ) {
+          if (attr.toLowerCase() !== 'class') {
             el.removeAttribute(attr);
           }
         }

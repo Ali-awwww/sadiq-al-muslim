@@ -43,6 +43,15 @@ export function getPageLog(state: KhatmaStateWithLog): PageLogEntry[] {
   return Array.isArray(state.pageLog) ? state.pageLog : [];
 }
 
+/** (كونان 1.6.2) عدد الصفحات المكتملة الفريدة ضمن ١..٦٠٤ فقط. */
+export function countUniqueCompletedPages(completedPages: number[]): number {
+  const seen = new Set<number>();
+  for (const p of completedPages) {
+    if (Number.isInteger(p) && p >= 1 && p <= 604) seen.add(p);
+  }
+  return seen.size;
+}
+
 /** عدد صفحات اليوم من العداد (مع مراعاة تبدّل التاريخ). */
 export function countPagesReadToday(
   state: KhatmaStateWithLog,
@@ -153,10 +162,13 @@ export function unmarkPageCompleted(
   const todayCount = prev.todayDate === today ? prev.pagesReadToday : 0;
   const log = getPageLog(prev);
   const idx = log.findIndex((e) => e.page === page);
+  // (كونان 2026-12-15) إلغاء صفحة سُجّلت في يوم سابق لا ينقص
+  // عدّاد اليوم؛ النقص فقط إن كان سجلها بتاريخ اليوم.
+  const loggedToday = idx >= 0 && log[idx].date === today;
   return {
     ...prev,
     todayDate: today,
-    pagesReadToday: Math.max(0, todayCount - 1),
+    pagesReadToday: loggedToday ? Math.max(0, todayCount - 1) : todayCount,
     completedPages: prev.completedPages.filter((p) => p !== page),
     pageLog: idx >= 0 ? [...log.slice(0, idx), ...log.slice(idx + 1)] : log,
   };

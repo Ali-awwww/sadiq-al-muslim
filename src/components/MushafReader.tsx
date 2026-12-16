@@ -724,7 +724,25 @@ export function MushafReader({
   useEffect(() => {
     entryPageRef.current = currentPage;
     const saved = getResumeForSurah(getResumeMap(), primarySurah.surahNumber);
-    if (saved && saved.page !== currentPage) {
+    const surahStartPage = resolvePageFromMeta(
+      meta?.pages.references,
+      primarySurah.surahNumber,
+      1
+    );
+    const pageRefs = meta?.pages.references ?? [];
+    let surahEndPage = 604;
+    for (let i = 0; i < pageRefs.length; i++) {
+      if (pageRefs[i].surah > primarySurah.surahNumber) {
+        surahEndPage = Math.max(surahStartPage, i + 1);
+        break;
+      }
+    }
+    if (
+      saved &&
+      saved.page !== currentPage &&
+      saved.page >= surahStartPage &&
+      saved.page <= surahEndPage
+    ) {
       setResumeTarget({
         ...saved,
         surahNumber: primarySurah.surahNumber,
@@ -1939,11 +1957,25 @@ export function MushafReader({
                     // استئناف القراءة: إعادة فتح سورة قُرئت من قبل تعود
                     // إلى آخر صفحة فيها بدل بدايتها.
                     const savedResume = getResumeForSurah(getResumeMap(), surah.number);
+                    const nextSurahStart =
+                      surah.number < 114
+                        ? resolvePageFromMeta(
+                            meta?.pages.references,
+                            surah.number + 1,
+                            1
+                          )
+                        : 604;
+                    const endPage = Math.max(startPage, nextSurahStart);
                     const openPage = resolveSurahOpenPage(
                       getResumeMap(),
                       surah.number,
-                      startPage
+                      startPage,
+                      endPage
                     );
+                    const resumeInRange =
+                      savedResume !== null &&
+                      savedResume.page >= startPage &&
+                      savedResume.page <= endPage;
                     const revelationLabel = getRevelationLabel(
                       surah.revelationType
                     );
@@ -1973,7 +2005,7 @@ export function MushafReader({
                         </div>
                         <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400">
                           <span>ص {toArabicDigits(startPage)}</span>
-                          {savedResume && savedResume.page !== startPage && (
+                          {savedResume && resumeInRange && savedResume.page !== startPage && (
                             <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-bold text-white dark:bg-white dark:text-black">
                               متابعة من حيث توقفت — ص {toArabicDigits(savedResume.page)}
                             </span>

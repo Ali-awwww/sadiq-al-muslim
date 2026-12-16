@@ -10,6 +10,7 @@
  * والأيام الباقية، لا من الهدف المضبوط.
  */
 import { dateKeyToDayNumber } from './arabic';
+import { countUniqueCompletedPages } from './khatmaLog';
 import type { KhatmaState } from '../types/quran';
 
 /** مدد خطط الختمة بالأيام (138). */
@@ -52,7 +53,7 @@ export function applyKhatmaPlan(
   days: KhatmaPlanDays,
   today: string
 ): KhatmaState {
-  const completed = prev.completedPages.length;
+  const completed = countUniqueCompletedPages(prev.completedPages);
   const remaining = 604 - completed;
   // N2 (REVIEW-1.4.17, 1.4.18): on an already-completed khatma the
   // derived goal would be 0 — keep the previous daily goal instead
@@ -125,7 +126,7 @@ export function getKhatmaPlanStatus(
     startCompleted +
       Math.round(remainingAtStart * Math.min(1, daysElapsed / planDays))
   );
-  const actualPages = state.completedPages.length;
+  const actualPages = countUniqueCompletedPages(state.completedPages);
   const remaining = Math.max(0, 604 - actualPages);
   const dailyNeeded =
     remaining === 0

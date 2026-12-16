@@ -35,8 +35,8 @@ function installWindowStub() {
 const LATEST_PAYLOAD = [
   {
     repo: 'sadiq-al-muslim',
-    tag: 'v1.6.2',
-    apkUrl: 'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.6.2/app-release.apk',
+    tag: 'v1.6.3',
+    apkUrl: 'https://github.com/Ali-awwww/sadiq-al-muslim/releases/download/v1.6.3/app-release.apk',
     body: 'إصلاحات وتحسينات',
   },
 ];
@@ -137,8 +137,8 @@ describe('updateCheck - checkUpdateForLaunch', () => {
   it('returns the update on a successful fetch, then nothing more today', async () => {
     mockFetchSuccess();
     const first = await checkUpdateForLaunch();
-    expect(first?.version).toBe('1.6.2');
-    expect(first?.apkUrl).toContain('v1.6.2');
+    expect(first?.version).toBe('1.6.3');
+    expect(first?.apkUrl).toContain('v1.6.3');
     // Second launch the same day: already checked today.
     const second = await checkUpdateForLaunch();
     expect(second).toBeNull();
@@ -170,7 +170,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     // Connection returns later the same day: the check runs again.
     mockFetchSuccess();
     const retry = await checkUpdateForLaunch();
-    expect(retry?.version).toBe('1.6.2');
+    expect(retry?.version).toBe('1.6.3');
   });
 
   it('requests only this repo via ?repo=sadiq-al-muslim', async () => {
@@ -180,7 +180,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
     const latest = await fetchLatestRelease();
-    expect(latest?.version).toBe('1.6.2');
+    expect(latest?.version).toBe('1.6.3');
     expect(fetchMock).toHaveBeenCalledWith(
       'https://apps-showcase.pages.dev/api/latest?repo=sadiq-al-muslim',
       expect.objectContaining({ signal: expect.anything() })
@@ -189,7 +189,7 @@ describe('updateCheck - checkUpdateForLaunch', () => {
 
   it('returns null when the update was dismissed for today', async () => {
     mockFetchSuccess();
-    dismissUpdateForToday('1.6.2');
+    dismissUpdateForToday('1.6.3');
     expect(await checkUpdateForLaunch()).toBeNull();
   });
 });

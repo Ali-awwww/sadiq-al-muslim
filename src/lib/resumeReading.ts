@@ -84,10 +84,19 @@ export function withResumeUpdated(
 export function resolveSurahOpenPage(
   map: ResumeBySurahMap,
   surahNumber: number,
-  startPage: number
+  startPage: number,
+  endPage: number = 604
 ): number {
   const saved = getResumeForSurah(map, surahNumber);
-  if (saved && saved.page !== startPage) return saved.page;
+  // (كونان 1.6.2) صفحة محفوظة/مستوردة خارج نطاق السورة لا تُفتح.
+  if (
+    saved &&
+    saved.page !== startPage &&
+    saved.page >= startPage &&
+    saved.page <= endPage
+  ) {
+    return saved.page;
+  }
   return startPage;
 }
 

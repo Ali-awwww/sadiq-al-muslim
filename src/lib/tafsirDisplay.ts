@@ -307,12 +307,52 @@ export function tafsirPlainText(rawHtml: string): string {
   }
   try {
     const doc = new DOMParser().parseFromString(sanitized, 'text/html');
-    const blocks = Array.from(
-      doc.body.querySelectorAll('p, li, blockquote, h1, h2, h3, h4, h5, h6')
-    )
-      .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
-      .filter(Boolean);
-    if (blocks.length > 0) return blocks.join('\n\n');
+    // (كونان 1.6.2) كتل ورقية فقط بترتيب المستند مع النص العاري
+    // بينها: blockquote>p كان يُنسخ مرتين، والنص خارج الكتل
+    // كان يُسقط إن وُجدت كتلة واحدة.
+    const BLOCK = new Set([
+      'P', 'LI', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6',
+    ]);
+    const parts: string[] = [];
+    let bare = '';
+    const flushBare = () => {
+      const t = bare.replace(/\s+/g, ' ').trim();
+      if (t) parts.push(t);
+      bare = '';
+    };
+    const walk = (node: Node): void => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        bare += node.textContent ?? '';
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const el = node as Element;
+      const tag = el.tagName.toUpperCase();
+      if (tag === 'BR') {
+        bare += ' ';
+        return;
+      }
+      if (BLOCK.has(tag)) {
+        const hasBlockChild = Array.from(el.querySelectorAll('*')).some(
+          (c) => BLOCK.has(c.tagName.toUpperCase())
+        );
+        if (!hasBlockChild) {
+          flushBare();
+          const t = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          if (t) parts.push(t);
+          return;
+        }
+        // كتلة حاوية: نصها العاري قبل/بين الكتل الداخلية يُحفظ
+        // عبر المشي في أبنائها، لا تُنسخ هي نفسها.
+        for (const child of Array.from(el.childNodes)) walk(child);
+        flushBare();
+        return;
+      }
+      for (const child of Array.from(el.childNodes)) walk(child);
+    };
+    for (const child of Array.from(doc.body.childNodes)) walk(child);
+    flushBare();
+    if (parts.length > 0) return parts.join('\n\n');
     return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
   } catch {
     return sanitized.replace(/<[^>]+>/g, '').trim();

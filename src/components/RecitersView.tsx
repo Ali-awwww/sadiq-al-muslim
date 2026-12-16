@@ -39,7 +39,12 @@ import {
   toArabicDigits,
   toLatinDigits,
 } from '../lib/arabic';
-import { cacheAndDownloadAudio, deleteCachedAudio, isAudioUrlCached } from '../lib/cache';
+import {
+  cacheAndDownloadAudio,
+  deleteCachedAudio,
+  isAudioUrlCached,
+} from '../lib/cache';
+import { createDownloadGuard } from '../lib/downloadGuard';
 import type { Moshaf, QuranMeta, Reciter, SurahReference } from '../types/quran';
 
 /** أسماء مفصولة بفواصل و«و» قبل الأخير: «أ، ب وج». */
@@ -171,7 +176,12 @@ export function RecitersView({
       cancelled = true;
     };
   }, [activeMoshaf, allSurahs, availableSurahSet]);
-  const [downloadingUrl, setDownloadingUrl] = useState<string | null>(null);
+  // (كونان 1.6.2) مجموعة روابط جارية لا خانة واحدة: بدء ب لا
+  // يعيد تفعيل زر أ وهي ما زالت تُنزَّل.
+  const [downloadingUrls, setDownloadingUrls] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const downloadGuardRef = useRef(createDownloadGuard());
   // تقدم الحفظ مربوط بسياقه (قارئ+مصحف) كالملخص أدناه، فلا
   // يظهر تقدم مصحفٍ تحت مصحف آخر بعد التبديل أثناء الحفظ.
   const [albumDownloadState, setAlbumDownloadState] = useState<{
@@ -416,7 +426,8 @@ export function RecitersView({
     const stillInContext = () =>
       viewContextRef.current.reciterId === reciter.id &&
       viewContextRef.current.moshafId === moshaf.id;
-    setDownloadingUrl(url);
+    if (!downloadGuardRef.current.tryAcquire(url)) return;
+    setDownloadingUrls((prev) => new Set(prev).add(url));
     setSingleDownloadError(null);
     try {
       const filename = `${reciter.name} - ${surah.name}.mp3`;
@@ -444,7 +455,12 @@ export function RecitersView({
         );
       }
     } finally {
-      setDownloadingUrl((prev) => (prev === url ? null : prev));
+      downloadGuardRef.current.release(url);
+      setDownloadingUrls((prev) => {
+        const next = new Set(prev);
+        next.delete(url);
+        return next;
+      });
     }
   };
 
@@ -941,7 +957,7 @@ export function RecitersView({
             const isThisPlaying = isThisActive && isPlaying;
             const isThisLoading = isThisActive && audioLoading;
             const isCached = Boolean(cachedUrls[url]);
-            const isDownloadingThis = downloadingUrl === url;
+            const isDownloadingThis = downloadingUrls.has(url);
             const knownDuration =
               isThisActive && activeDuration > 0 ? activeDuration : durationsMap[url];
             const revelationLabel = getRevelationLabel(surah.revelationType);

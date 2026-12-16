@@ -19,6 +19,7 @@ import {
   normalizeRepeatSettings,
   parsePlaybackSpeed,
   parseSleepMode,
+  resolveRestoredSleep,
   repeatCheckOutcome,
   shiftSleepTimerEndsAt,
   sleepTimerEndsAtFromMinutes,
@@ -259,9 +260,13 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
   const sleepPausedAtRef = useRef<number | null>(null);
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(() => {
     try {
-      const raw = localStorage.getItem(SLEEP_TIMER_KEY);
-      const endsAt = raw === null ? null : Number(raw);
-      if (endsAt !== null && Number.isFinite(endsAt) && endsAt > Date.now()) {
+      // (كونان 1.6.2) وضع واحد فقط عند الاستعادة ومؤقت مقصوص
+      // إلى ٦٠ دقيقة — استيراد قديم/مصنوع لا يفعّل الوضعين.
+      const { endsAt } = resolveRestoredSleep(
+        localStorage.getItem(SLEEP_MODE_KEY),
+        localStorage.getItem(SLEEP_TIMER_KEY)
+      );
+      if (endsAt !== null) {
         sleepEndsAtRef.current = endsAt;
         sleepPausedAtRef.current = Date.now();
         return endsAt;

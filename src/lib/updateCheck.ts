@@ -9,7 +9,7 @@ import { fetchWithTimeout } from './api';
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.6.1';
+export const CURRENT_VERSION = '1.6.2';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
@@ -50,6 +50,13 @@ function writeStored(key: string, value: string): void {
   } catch {
     // التخزين غير متاح: تجاهل بصمت ولا توقف التطبيق.
   }
+}
+
+/** وسم إصدار رقمي صالح فقط (v1.6.2) — «latest» ونحوه يُرفض. */
+export function isValidVersionTag(tag: string): boolean {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag.trim());
+  if (!m) return false;
+  return m.slice(1).every((part) => part.length <= 6);
 }
 
 /** يزيل حرف «v» من البداية والفراغات حول الإصدار. */
@@ -164,7 +171,11 @@ export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
       return null;
     }
     const version = normalizeVersion(item.tag);
+    if (!isValidVersionTag(item.tag)) return null;
     if (!version || !item.apkUrl || !isValidApkUrl(item.apkUrl)) return null;
+    // مقطع وسم رابط APK يجب أن يطابق الوسم المعلن نفسه.
+    const apkTag = new URL(item.apkUrl).pathname.split('/').filter(Boolean)[4];
+    if (apkTag !== item.tag.trim()) return null;
     return {
       version,
       tag: item.tag,

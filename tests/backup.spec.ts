@@ -86,7 +86,7 @@ describe('187 - backup export/import', () => {
       data: {
         sadiq_settings_v1: JSON.parse(SETTINGS),
         sadiq_khatma_v1: JSON.parse(KHATMA),
-        sadiq_sleep_timer_v1: 30,
+        sadiq_sleep_timer_v1: Date.now() + 30 * 60 * 1000,
       },
     });
     const restored = parseBackupJson(oldBackup);

@@ -138,7 +138,12 @@ function isValidKhatma(v: unknown): boolean {
     isRecord(v) &&
     isFiniteNumber(v.dailyGoalPages) &&
     Array.isArray(v.completedPages) &&
-    v.completedPages.every(isFiniteNumber) &&
+    v.completedPages.length <= 604 &&
+    v.completedPages.every(
+      (p) =>
+        typeof p === 'number' && Number.isInteger(p) && p >= 1 && p <= 604
+    ) &&
+    new Set(v.completedPages).size === v.completedPages.length &&
     typeof v.todayDate === 'string' &&
     isFiniteNumber(v.pagesReadToday) &&
     typeof v.reminderEnabled === 'boolean' &&
@@ -518,13 +523,18 @@ function AppShell() {
   // أي صفحة اليوم بعد. (إن لم يُفتح التطبيق إطلاقاً فلا تذكير —
   // حدّ موثّق في nativeReminders.)
   useEffect(() => {
-    if (!khatma.eveningNudgeEnabled) return;
+    // (كونان 1.6.2) التعطيل (ومنها استيراد نسخة معطّلة) يلغي
+    // المجدول صراحة بدل الرجوع الصامت.
+    if (!khatma.eveningNudgeEnabled) {
+      void cancelEveningNudge();
+      return;
+    }
     if (pagesToday > 0) return;
     void scheduleEveningNudge(khatma.eveningNudgeTime ?? '21:00', pagesToday);
     // todayKey: إعادة جدولة عند تغيّر اليوم بعد تعليق (3-8) —
     // بقية القيم تُقرأ لحظة الجدولة عمداً.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayKey]);
+  }, [todayKey, khatma.eveningNudgeEnabled]);
 
   // 181: إلغاء تذكير الفوات فور إتمام أول صفحة اليوم.
   useEffect(() => {

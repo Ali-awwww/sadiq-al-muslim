@@ -87,6 +87,8 @@ export const EVENING_NUDGE_NOTIFICATION_ID = 4;
 const STORAGE_KEY = 'sadiq_khatma_v1';
 
 interface KhatmaReminderState {
+  pagesReadToday?: number;
+  todayDate?: string;
   reminderEnabled?: boolean;
   reminderTime?: string;
   reminderEnabled2?: boolean;
@@ -217,6 +219,20 @@ export async function syncWirdReminderFromStorage(): Promise<void> {
       state.reminderEnabled2 === true,
       state.reminderTime2 ?? '20:00'
     );
+    // (كونان 1.6.2) المسائي يُزامَن أيضاً: معطّلاً يُلغى معرّف ٤
+    // صراحة (استيراد نسخة معطّلة فوق مجدول قائم)، ومفعّلاً
+    // يُجدوَل إن لم تُقرأ صفحة اليوم.
+    if (state.eveningNudgeEnabled === true) {
+      const today = new Date();
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const pagesToday =
+        state.todayDate === todayKey && typeof state.pagesReadToday === 'number'
+          ? state.pagesReadToday
+          : 0;
+      await scheduleEveningNudge(state.eveningNudgeTime ?? '21:00', pagesToday);
+    } else {
+      await cancelEveningNudge();
+    }
   } catch {
     // التذكير ميزة إضافية؛ تجاهل الأخطاء حتى لا يمنع تشغيل التطبيق
   }

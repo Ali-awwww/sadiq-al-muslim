@@ -176,6 +176,38 @@ export function sleepTimerEndsAtFromMinutes(
   return nowMs + Math.round(minutes * 60_000);
 }
 
+/** أقصى مؤقت نوم بالدقائق (أكبر خيار في الواجهة). */
+export const SLEEP_TIMER_MAX_MINUTES = 60;
+
+/**
+ * استعادة وضع النوم المحفوظ/المستورد (كونان 1.6.2): وضعا النوم
+ * متنافيان فلا يُستعادان معاً — نهاية السورة تسبق المؤقت — وموعد
+ * المؤقت يُقصّ إلى ٦٠ دقيقة كحد أقصى فلا يبقى موعد بعد سنوات
+ * «متبقياً» لا يوقف التلاوة أبداً.
+ */
+export function resolveRestoredSleep(
+  modeRaw: unknown,
+  timerRaw: unknown,
+  nowMs: number = Date.now()
+): { endOfSurah: boolean; endsAt: number | null } {
+  if (parseSleepMode(modeRaw) === 'endOfSurah') {
+    return { endOfSurah: true, endsAt: null };
+  }
+  const endsAt =
+    typeof timerRaw === 'number'
+      ? timerRaw
+      : typeof timerRaw === 'string' && timerRaw.trim() !== ''
+        ? Number(timerRaw)
+        : NaN;
+  if (!Number.isFinite(endsAt) || endsAt <= nowMs) {
+    return { endOfSurah: false, endsAt: null };
+  }
+  return {
+    endOfSurah: false,
+    endsAt: Math.min(endsAt, nowMs + SLEEP_TIMER_MAX_MINUTES * 60_000),
+  };
+}
+
 /** هل انتهى مؤقت النوم؟ */
 export function isSleepTimerExpired(endsAt: number | null, nowMs: number = Date.now()): boolean {
   return endsAt !== null && nowMs >= endsAt;
