@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './fetchTimeout';
+import { discardResponseBody, fetchWithTimeout } from './fetchTimeout';
 
 const DB_NAME = 'sadiq-al-muslim-db';
 const STORE_NAME = 'kv';
@@ -928,6 +928,7 @@ export async function fetchAndCacheMushafSvg(
   // 3. Fetch live from Al Furqan API
   const res = await fetchWithTimeout(url);
   if (!res.ok) {
+    await discardResponseBody(res);
     throw new Error(`تعذر تحميل صفحة المصحف (${res.status})`);
   }
   const svgText = await res.text();
@@ -976,7 +977,10 @@ export async function preloadMushafSvg(page: number): Promise<void> {
     }
 
     const res = await fetchWithTimeout(url);
-    if (!res.ok) return;
+    if (!res.ok) {
+      await discardResponseBody(res);
+      return;
+    }
     const svgText = await res.text();
     if (!isCompleteSvg(svgText)) return;
 
@@ -1229,10 +1233,12 @@ export async function cacheAndDownloadAudio(
     const res = await fetch(url, { signal: controller.signal });
     if (res.type === 'opaque') {
       disarmStallTimer();
+      await discardResponseBody(res);
       return corsBlockedResult();
     }
     if (!res.ok) {
       disarmStallTimer();
+      await discardResponseBody(res);
       throw new Error(`تعذّر تنزيل الصوت (رمز الاستجابة ${res.status})`);
     }
 

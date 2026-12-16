@@ -21,6 +21,31 @@ import { toArabicDigits } from './arabic';
 
 export const FETCH_TIMEOUT_MS = 30000;
 
+/**
+ * سجل تنظيف كل رد حي (1.6.4): ردّ fetchWithTimeout يحمل مؤقّت
+ * تجمّد ومستمع إلغاء خارجي حتى يُقرأ جسمه. مسارات !ok التي
+ * ترجع/ترمي دون قراءة الجسم كانت تترك الثلاثة (المؤقّت
+ * والمستمع والاتصال) أحياءً حتى انتهاء المهلة (٣٠ ثانية).
+ * discardResponseBody يمسح المؤقّت والمستمع فوراً ويلغي الجسم،
+ * وهو الطريق الوحيد المعتمد للتخلص من رد لن يُقرأ.
+ */
+const responseCleanups = new WeakMap<Response, () => void>();
+
+export async function discardResponseBody(
+  response: Response | null | undefined
+): Promise<void> {
+  if (!response) return;
+  // المسح أولاً ومتزامناً: حتى إن علّق إلغاء الجسم أو فشل،
+  // لا مؤقّت ولا مستمع يبقيان حيّين بعده.
+  responseCleanups.get(response)?.();
+  responseCleanups.delete(response);
+  try {
+    await response.body?.cancel();
+  } catch {
+    // جسم مقفل بقارئ أو ملغى أصلاً — التنظيف تمّ على أي حال.
+  }
+}
+
 export async function fetchWithTimeout(
   url: string,
   init?: RequestInit,
@@ -107,6 +132,7 @@ export async function fetchWithTimeout(
   };
 
   const wrapBodyReader = (res: Response): Response => {
+    responseCleanups.set(res, cleanup);
     const decodeText = (bytes: Uint8Array): string =>
       new TextDecoder().decode(bytes);
     const readers: Record<string, (bytes: Uint8Array) => unknown> = {

@@ -1,5 +1,5 @@
 import { resolvePageFromMeta } from './arabic';
-import { fetchWithTimeout } from './fetchTimeout';
+import { discardResponseBody, fetchWithTimeout } from './fetchTimeout';
 import { idbGet, idbSet } from './cache';
 import type { QuranMeta } from '../types/quran';
 
@@ -141,7 +141,10 @@ export async function fetchSurahAyahTimings(
       undefined,
       TIMINGS_FETCH_TIMEOUT_MS
     );
-    if (!res.ok) return [];
+    if (!res.ok) {
+      await discardResponseBody(res);
+      return [];
+    }
     const json: unknown = await res.json();
     const normalized = normalizeMp3QuranTimings(json);
     if (normalized.length > 0) {

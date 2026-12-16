@@ -6,10 +6,11 @@
  * null، ولا يوقف التطبيق أبداً.
  */
 import { fetchWithTimeout } from './api';
+import { discardResponseBody } from './fetchTimeout';
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.6.3';
+export const CURRENT_VERSION = '1.6.4';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
@@ -164,7 +165,10 @@ function findLatestItem(data: unknown): LatestApiItem | null {
 export async function fetchLatestRelease(): Promise<UpdateInfo | null> {
   try {
     const response = await fetchWithTimeout(LATEST_URL);
-    if (!response.ok) return null;
+    if (!response.ok) {
+      await discardResponseBody(response);
+      return null;
+    }
     const data: unknown = await response.json();
     const item = findLatestItem(data);
     if (!item || typeof item.tag !== 'string' || typeof item.apkUrl !== 'string') {

@@ -9,7 +9,7 @@ import type {
   SurahData,
 } from '../types/quran';
 import { idbGet, idbSet } from './cache';
-import { fetchWithTimeout } from './fetchTimeout';
+import { discardResponseBody, fetchWithTimeout } from './fetchTimeout';
 
 // مهلة الجلب موحّدة في fetchTimeout.ts (الجولة ٤، 4-11) بمهلة
 // تجمّد تشمل الجسم (2-9)؛ إعادة التصدير تبقي واجهة الاستدعاء
@@ -60,6 +60,7 @@ export interface FetchResult<T> {
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetchWithTimeout(url);
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new Error(`فشل الاتصال بالخادم (${response.status})`);
   }
   return (await response.json()) as T;
@@ -330,6 +331,7 @@ export async function fetchTafsirByAyah(
     `${QURAN_COM_TAFSIR_BASE}/${book.id}/by_ayah/${safeSurah}:${safeAyah}`
   );
   if (!res.ok) {
+    await discardResponseBody(res);
     throw new Error(`تعذر تحميل ${book.name} (${res.status})`);
   }
   const json = (await res.json()) as {
@@ -496,10 +498,11 @@ export async function searchQuran(query: string): Promise<SearchResponse> {
 
   const encoded = encodeURIComponent(trimmed);
   const response = await fetchWithTimeout(`${ALQURAN_BASE}/search/${encoded}/all/ar`);
-  if (response.status === 404) {
-    return { count: 0, matches: [] };
-  }
   if (!response.ok) {
+    await discardResponseBody(response);
+    if (response.status === 404) {
+      return { count: 0, matches: [] };
+    }
     throw new Error(`تعذر إجراء البحث (${response.status})`);
   }
   const json = (await response.json()) as {

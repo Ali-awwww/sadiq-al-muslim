@@ -120,7 +120,7 @@ describe('157/158 - wiring sanity', () => {
     // الجولة ٤ (4-11): المهلة موحّدة في fetchTimeout.ts — الحارس
     // يثبت الاستيراد والاستدعاء وقيمة ٣٠ ثانية الممرَّرة فعلاً،
     // وأن الوحدة نفسها تلغي بـAbortController.
-    expect(sync).toContain("import { fetchWithTimeout } from './fetchTimeout';");
+    expect(sync).toContain("import { discardResponseBody, fetchWithTimeout } from './fetchTimeout';");
     expect(sync).toContain('const TIMINGS_FETCH_TIMEOUT_MS = 30000;');
     expect(sync).toContain('await fetchWithTimeout(');
     expect(sync).toContain('TIMINGS_FETCH_TIMEOUT_MS\n    );');
