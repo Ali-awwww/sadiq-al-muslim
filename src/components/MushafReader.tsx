@@ -397,16 +397,20 @@ export function MushafReader({
   // كتابة متزامنة عند كل pointermove على مسار إيماءة سلسة.
   const [liveZoom, setLiveZoom] = useState<number | null>(null);
   const liveZoomRef = useRef<number | null>(null);
-  const effectiveZoom = liveZoom ?? pageZoom;
+  // (كونان 1.6.2) دفاع أخير: مهما وصل pageZoom (100000٪ من
+  // استيراد قديم مثلاً) فالمعروض وأزرار الخطوة والمنزلق تعمل
+  // دائماً داخل 60..130 — لا تعليق خارج النطاق.
+  const effectiveZoom = clampPageZoom(liveZoom ?? pageZoom);
   const previewZoom = useCallback((zoom: number) => {
-    liveZoomRef.current = zoom;
-    setLiveZoom(zoom);
+    const clamped = clampPageZoom(zoom);
+    liveZoomRef.current = clamped;
+    setLiveZoom(clamped);
   }, []);
   const commitZoom = useCallback(
     (zoom: number) => {
       liveZoomRef.current = null;
       setLiveZoom(null);
-      onChangePageZoom(zoom);
+      onChangePageZoom(clampPageZoom(zoom));
     },
     [onChangePageZoom]
   );

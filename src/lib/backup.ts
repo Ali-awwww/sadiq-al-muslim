@@ -28,8 +28,12 @@ import {
   SLEEP_TIMER_KEY,
   SLEEP_TIMER_MINUTES_KEY,
 } from './audioPlayback';
+import { clampPageZoom } from './mushafLayout';
 import { FAVOURITE_SURAHS_KEY, SURAH_PLAYLISTS_KEY } from './playlists';
 import { RESUME_BY_SURAH_KEY } from './resumeReading';
+
+/** مفتاح تكبير المصحف — قيمته تُقصّ 60..130 عند الاستيراد. */
+const MUSHAF_ZOOM_KEY = 'sadiq_mushaf_zoom_v1';
 
 export const BACKUP_FORMAT_VERSION = 1;
 export const BACKUP_FILENAME = 'sadiq-al-muslim-backup.json';
@@ -40,7 +44,7 @@ export const BACKUP_KEYS = [
   'sadiq_bookmarks_v1',
   'sadiq_last_read_v1',
   'sadiq_khatma_v1',
-  'sadiq_mushaf_zoom_v1',
+  MUSHAF_ZOOM_KEY,
   SURAH_PLAYLISTS_KEY,
   FAVOURITE_SURAHS_KEY,
   PLAYBACK_SPEED_KEY,
@@ -139,7 +143,9 @@ export function parseBackupJson(text: string): Record<string, unknown> {
     if (key === 'sadiq_settings_v1') {
       validateSettingsValue(value);
     }
-    out[key] = value;
+    // (كونان 1.6.2) زوم خارج 60..130 (100000٪ مثلاً) يُقصّ عند
+    // الاستيراد بدل استعادته خاماً فيعلّق أزرار خطوة الزوم.
+    out[key] = key === MUSHAF_ZOOM_KEY ? clampPageZoom(value) : value;
   }
   normalizeSleepBackup(out);
   if (Object.keys(out).length === 0) {
@@ -337,6 +343,11 @@ export function writeBackupDataToStorage(
           // نص خام أصلاً ('endOfSurah') — يُكتب كما هو.
         }
         return [key, raw];
+      }
+      // (كونان 1.6.2) دفاع ثانٍ: حتى لو وصلت البيانات خاماً دون
+      // parseBackupJson، لا يُكتب زوم خارج 60..130 في التخزين.
+      if (key === MUSHAF_ZOOM_KEY) {
+        return [key, JSON.stringify(clampPageZoom(value))];
       }
       return [key, JSON.stringify(value)];
     }

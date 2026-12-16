@@ -15,6 +15,7 @@ import { fetchAllowedReciters, fetchQuranMeta } from './lib/api';
 import { getTodayDateString, userErrorMessage } from './lib/arabic';
 import { resolveSettingsQuranFont } from './lib/quranFonts';
 import { markPageCompleted, unmarkPageCompleted } from './lib/khatmaLog';
+import { isValidPageZoom } from './lib/mushafLayout';
 import {
   cancelEveningNudge,
   isNativePlatform,
@@ -235,10 +236,13 @@ function AppShell() {
     void syncPrayerNotifications(prayerSettings);
   }, [prayerSettings]);
 
+  // (كونان 1.6.2) زوم مخزن خارج 60..130 يُرفض عند التحميل
+  // فيرجع للافتراضي 100 — كان isFiniteNumber يمرّر 100000٪
+  // خاماً فتعلّق أزرار خطوة الزوم.
   const [pageZoom, setPageZoom] = useLocalStorage<number>(
     'sadiq_mushaf_zoom_v1',
     100,
-    isFiniteNumber
+    isValidPageZoom
   );
   const [currentPage, setCurrentPage] = useState<number>(() => lastRead?.page ?? 1);
   const [tafsirTarget] = useState<{ surah: number; ayah: number }>({
