@@ -17,6 +17,7 @@ import { isNativePlatform } from './nativeReminders';
 import {
   computePrayerTimes,
   formatPrayerClock,
+  prayerDisplayTzOffset,
   PRAYER_NAMES,
 } from './prayerTimes';
 import type { ObligatoryPrayerId, PrayerSettings } from './prayerTimes';
@@ -150,7 +151,7 @@ async function syncPrayerNotificationsNow(
         toSchedule.push({
           id,
           title: `حان وقت صلاة ${PRAYER_NAMES[prayerId]}`,
-          body: `${PRAYER_NAMES[prayerId]} — ${formatPrayerClock(at)} (${settings.locationLabel})`,
+          body: `${PRAYER_NAMES[prayerId]} — ${formatPrayerClock(at, prayerDisplayTzOffset(settings))} (${settings.locationLabel})`,
           schedule: { at, allowWhileIdle: true },
         });
       });

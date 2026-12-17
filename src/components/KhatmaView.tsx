@@ -54,6 +54,7 @@ import {
   countdownLabel,
   formatPrayerClock,
   nextPrayer,
+  prayerDisplayTzOffset,
   PRAYER_NAMES,
 } from '../lib/prayerTimes';
 import type { PrayerSettings } from '../lib/prayerTimes';
@@ -579,7 +580,7 @@ export function KhatmaView({
             {upcomingPrayer.isTomorrow ? ' غداً' : ''}
           </span>
           <span className="text-sm font-semibold text-neutral-500 tabular-nums dark:text-neutral-400">
-            {formatPrayerClock(upcomingPrayer.at)} ·{' '}
+            {formatPrayerClock(upcomingPrayer.at, prayerDisplayTzOffset(prayerSettings))} ·{' '}
             {countdownLabel(upcomingPrayer.at.getTime() - prayerNow.getTime())}
           </span>
         </button>

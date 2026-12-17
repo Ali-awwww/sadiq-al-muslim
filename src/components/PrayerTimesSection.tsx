@@ -9,6 +9,7 @@ import {
   currentPrayerId,
   formatPrayerClock,
   nextPrayer,
+  prayerDisplayTzOffset,
   PRAYER_METHODS,
   PRAYER_NAMES,
   PRAYER_ORDER,
@@ -182,7 +183,7 @@ export function PrayerTimesSection({
             {next.isTomorrow ? ' غداً' : ''}
           </h2>
           <p className="text-3xl font-bold tabular-nums">
-            {formatPrayerClock(next.at)}
+            {formatPrayerClock(next.at, prayerDisplayTzOffset(settings))}
           </p>
         </div>
         <p className="mt-1 text-sm font-semibold opacity-80" aria-live="off">
@@ -226,7 +227,7 @@ export function PrayerTimesSection({
                   )}
                 </span>
                 <span className="text-lg font-bold tabular-nums">
-                  {formatPrayerClock(day.times[id])}
+                  {formatPrayerClock(day.times[id], prayerDisplayTzOffset(settings))}
                 </span>
               </li>
             );
@@ -234,8 +235,11 @@ export function PrayerTimesSection({
         </ul>
       </section>
       <p className="px-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-        تُحسب المواقيت داخل التطبيق دون اتصال، بتوقيت جهازك. قد يختلف مسجد
-        حيّك بدقيقة — اتبع مسجدك عند الاختلاف.
+        تُحسب المواقيت داخل التطبيق دون اتصال
+        {settings.source === 'city'
+          ? '، وتُعرض بتوقيت المدينة المختارة ولو اختلف توقيت جهازك'
+          : '، وتُعرض بتوقيت جهازك'}
+        . قد يختلف مسجد حيّك بدقيقة — اتبع مسجدك عند الاختلاف.
       </p>
 
       {/* إعدادات المواقيت */}

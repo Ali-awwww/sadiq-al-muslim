@@ -191,10 +191,12 @@ export interface DayPrayerTimes {
 
 /**
  * مواقيت يوم واحد. `date` يحدد اليوم التقويمي بمكوناته المحلية.
- * `tzOffsetHours` إزاحة المنطقة الزمنية عن UTC (الافتراضي: إزاحة
- * جهاز المستخدم في ذلك اليوم، فيتبع التوقيت الصيفي تلقائياً).
- * الأوقات المرجعة لحظات Date حقيقية؛ عرضها بساعة الجهاز يعطي
- * وقت الحائط الصحيح متى كانت الإزاحة إزاحة الجهاز.
+ * الأوقات المرجعة لحظات Date حقيقية مستقلة تماماً عن منطقة
+ * الجهاز الزمنية: لحظة الصلاة في مدينة ما لا تتغير لأن هاتف
+ * المستخدم مضبوط على منطقة أخرى (فيجيتا 2026-12-17: جهاز
+ * بمنطقة أمريكية ومدينة دمشق فانزاح الفجر يوماً كاملاً).
+ * `tzOffsetHours` باقية للتوافق مع المستدعين القدامى ولا أثر
+ * لها في اللحظة؛ العرض وحده يختار منطقة الحائط.
  */
 export function computePrayerTimes(
   date: Date,
@@ -202,14 +204,11 @@ export function computePrayerTimes(
   longitude: number,
   method: PrayerMethodId,
   asrMadhab: AsrMadhab,
-  tzOffsetHours?: number
+  _tzOffsetHours?: number
 ): DayPrayerTimes {
   const year = date.getFullYear();
   const month = date.getMonth() + 1;
   const day = date.getDate();
-  const tz =
-    tzOffsetHours ??
-    -new Date(year, month - 1, day, 12).getTimezoneOffset() / 60;
   const params = PRAYER_METHODS[method].params;
   const jd = julianDate(year, month, day) - longitude / (15 * 24);
 
@@ -296,13 +295,15 @@ export function computePrayerTimes(
     hours.isha = hours.maghrib + ((params.ishaAngle ?? 17) / 60) * nightHours;
   }
 
-  const adjust = tz - longitude / 15;
   const times = {} as Record<PrayerId, Date>;
   for (const id of PRAYER_ORDER) {
-    const localHours = fixHour(hours[id] + adjust);
-    // لحظة حقيقية: منتصف ليل UTC لذلك اليوم + (ساعة الحائط − الإزاحة).
+    // `hours` بالتوقيت الشمسي المحلي عند خط الطول، فاللحظة
+    // الحقيقية = منتصف ليل UTC لذلك اليوم + (الساعة الشمسية −
+    // خط الطول/١٥). بلا fixHour: اللفّ حول منتصف الليل كان
+    // ينقل فجر اليوم إلى الغد كلما اختلفت منطقة الجهاز عن
+    // المدينة، فيعود «الفجر القادمة» قبل العصر (فيجيتا).
     times[id] = new Date(
-      Date.UTC(year, month - 1, day) + (localHours - tz) * 3_600_000
+      Date.UTC(year, month - 1, day) + (hours[id] - longitude / 15) * 3_600_000
     );
   }
 
@@ -320,27 +321,65 @@ const OBLIGATORY: ObligatoryPrayerId[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'is
 
 /** الصلاة المفروضة القادمة بعد `now` (الشروق ليس صلاة). */
 export function nextPrayer(now: Date, settings: PrayerSettings): NextPrayer {
-  const today = computePrayerTimes(
-    now,
-    settings.latitude,
-    settings.longitude,
-    settings.method,
-    settings.asrMadhab
-  );
-  for (const id of OBLIGATORY) {
-    if (today.times[id].getTime() > now.getTime()) {
-      return { id, at: today.times[id], isTomorrow: false };
+  // مسح أمس واليوم وغداً وبعده واختيار أبكر لحظة مستقبلية:
+  // يوم الجهاز التقويمي قد يسبق يوم المدينة أو يتأخر عنه عند
+  // اختلاف المنطقتين، والترتيب داخل يوم واحد لا يكفي وحده.
+  let best: { id: ObligatoryPrayerId; at: Date } | null = null;
+  for (let offset = -1; offset <= 2; offset++) {
+    const date = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + offset
+    );
+    const day = computePrayerTimes(
+      date,
+      settings.latitude,
+      settings.longitude,
+      settings.method,
+      settings.asrMadhab
+    );
+    for (const id of OBLIGATORY) {
+      const at = day.times[id];
+      if (
+        at.getTime() > now.getTime() &&
+        (best === null || at.getTime() < best.at.getTime())
+      ) {
+        best = { id, at };
+      }
     }
   }
-  const tomorrowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const tomorrow = computePrayerTimes(
-    tomorrowDate,
-    settings.latitude,
-    settings.longitude,
-    settings.method,
-    settings.asrMadhab
-  );
-  return { id: 'fajr', at: tomorrow.times.fajr, isTomorrow: true };
+  // best موجود حتماً: غداً وبعده فيهما صلوات مستقبلية دائماً.
+  const chosen = best as { id: ObligatoryPrayerId; at: Date };
+  const displayTz = prayerDisplayTzOffset(settings);
+  return {
+    id: chosen.id,
+    at: chosen.at,
+    isTomorrow:
+      dateKeyInTz(chosen.at, displayTz) > dateKeyInTz(now, displayTz),
+  };
+}
+
+/** مفتاح يوم تقويمي في إزاحة معطاة، أو بتوقيت الجهاز إن غابت. */
+function dateKeyInTz(date: Date, tzOffsetHours?: number): string {
+  const d =
+    tzOffsetHours === undefined
+      ? date
+      : new Date(date.getTime() + tzOffsetHours * 3_600_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return tzOffsetHours === undefined
+    ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    : `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+/**
+ * إزاحة عرض ساعة الحائط: المدينة السورية المختارة تُعرض بتوقيت
+ * سوريا (UTC+3 ثابتاً منذ 2022) ولو كان الجهاز في بلد آخر،
+ * وموقع الجهاز/الإحداثيات اليدوية بتوقيت الجهاز نفسه.
+ */
+export function prayerDisplayTzOffset(
+  settings: PrayerSettings | undefined
+): number | undefined {
+  return settings?.source === 'city' ? 3 : undefined;
 }
 
 /** الوقت الجاري الآن من الستة (آخر وقت دخل)، أو null قبل الفجر. */
@@ -355,12 +394,24 @@ export function currentPrayerId(now: Date, day: DayPrayerTimes): PrayerId | null
 /* ---------- العرض ---------- */
 
 /** ساعة حائط عربية ١٢ ساعة: «٣:١٠ م» — تقريب لأقرب دقيقة. */
-export function formatPrayerClock(date: Date): string {
+export function formatPrayerClock(
+  date: Date,
+  tzOffsetHours?: number
+): string {
   const rounded = new Date(Math.round(date.getTime() / 60_000) * 60_000);
-  const h24 = rounded.getHours();
+  const shifted =
+    tzOffsetHours === undefined
+      ? rounded
+      : new Date(rounded.getTime() + tzOffsetHours * 3_600_000);
+  const h24 =
+    tzOffsetHours === undefined ? shifted.getHours() : shifted.getUTCHours();
   const suffix = h24 < 12 ? 'ص' : 'م';
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  const minutes = String(rounded.getMinutes()).padStart(2, '0');
+  const minutes = String(
+    tzOffsetHours === undefined
+      ? shifted.getMinutes()
+      : shifted.getUTCMinutes()
+  ).padStart(2, '0');
   return toArabicDigits(`${h12}:${minutes}`) + ` ${suffix}`;
 }
 

@@ -3,8 +3,10 @@ import {
   computePrayerTimes,
   countdownLabel,
   DEFAULT_PRAYER_SETTINGS,
+  formatPrayerClock,
   isValidPrayerSettings,
   nextPrayer,
+  prayerDisplayTzOffset,
   SYRIAN_CITIES,
 } from '../src/lib/prayerTimes';
 import type { PrayerId } from '../src/lib/prayerTimes';
@@ -170,5 +172,38 @@ describe('polar latitudes', () => {
         expect(Number.isFinite(day.times[id].getTime()), `${date} ${id}`).toBe(true);
       }
     }
+  });
+});
+
+describe('device timezone differs from city (Vegeta 2026-12-17)', () => {
+  it('instants are identical whatever tz offset is passed', () => {
+    const date = new Date(2026, 11, 17);
+    const damascus = computePrayerTimes(date, DAMASCUS.latitude, DAMASCUS.longitude, 'mwl', 'shafi', 3);
+    const losAngeles = computePrayerTimes(date, DAMASCUS.latitude, DAMASCUS.longitude, 'mwl', 'shafi', -8);
+    for (const id of Object.keys(damascus.times) as PrayerId[]) {
+      expect(losAngeles.times[id].getTime(), id).toBe(damascus.times[id].getTime());
+    }
+    // الفجر لحظة اليوم نفسه لا الغد: قبل الظهر لا بعده بيوم.
+    expect(damascus.times.fajr.getTime()).toBeLessThan(damascus.times.dhuhr.getTime());
+  });
+
+  it('after Dhuhr in Damascus the next prayer is Asr, not tomorrow Fajr', () => {
+    // 10:37 UTC = 13:37 دمشق: بعد الظهر وقبل العصر، وهي لحظة
+    // تقرير فيجيتا التي قالت «الفجر بعد 16 ساعة و25 دقيقة».
+    const now = new Date('2026-12-17T10:37:00Z');
+    const next = nextPrayer(now, { ...DEFAULT_PRAYER_SETTINGS });
+    expect(next.id).toBe('asr');
+    expect(next.isTomorrow).toBe(false);
+    expect(next.at.getTime() - now.getTime()).toBeLessThan(2 * 3_600_000);
+  });
+
+  it('city times display in Syria time, not device time', () => {
+    const settings = { ...DEFAULT_PRAYER_SETTINGS };
+    expect(prayerDisplayTzOffset(settings)).toBe(3);
+    expect(prayerDisplayTzOffset({ ...settings, source: 'device' as const })).toBeUndefined();
+    const day = computePrayerTimes(new Date(2026, 11, 17), DAMASCUS.latitude, DAMASCUS.longitude, 'mwl', 'shafi', 3);
+    expect(formatPrayerClock(day.times.fajr, 3)).toContain('ص');
+    expect(formatPrayerClock(day.times.dhuhr, 3)).toContain('م');
+    expect(formatPrayerClock(day.times.isha, 3)).toContain('م');
   });
 });
