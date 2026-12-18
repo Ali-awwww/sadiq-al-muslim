@@ -56,6 +56,28 @@ describe('162 - single source of truth for today\'s reading', () => {
     expect(next.pagesReadToday).toBe(2);
   });
 
+  it('date change + no unread page after last-read: +1 resets stale counter to 0', () => {
+    // Yesterday: 5 pages read, last read 604, earlier pages remain.
+    // Today +1 finds no unread page from 604 onward, so it is a no-op
+    // for the set — but it must not carry yesterday's counter into
+    // today (KhatmaView would show it as today's reading, -1 enabled).
+    const s = base({
+      completedPages: [604],
+      todayDate: '2026-12-01',
+      pagesReadToday: 5,
+      pageLog: [{ page: 604, date: '2026-12-01' }],
+    });
+    const next = applyLogPages(s, 1, TODAY, 604);
+    expect(next.completedPages).toEqual([604]);
+    expect(next.todayDate).toBe(TODAY);
+    expect(next.pagesReadToday).toBe(0);
+    // Same for a -1 no-op after the date change.
+    const minus = applyLogPages(s, -1, TODAY, 604);
+    expect(minus.completedPages).toEqual([604]);
+    expect(minus.todayDate).toBe(TODAY);
+    expect(minus.pagesReadToday).toBe(0);
+  });
+
   it('-1 removes the last page logged today, not the largest page', () => {
     // Logged today in order 10 then 3 (reader toggles can add out of
     // order); -1 must remove 3 (last added), even though 10 is larger.

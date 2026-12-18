@@ -88,8 +88,10 @@ export function applyLogPages(
 
   if (delta > 0) {
     const page = nextUnreadPageFrom(prev.completedPages, lastReadPage);
-    // لا صفحة غير مقروءة بعد آخر قراءة: لا ملء من الصفحة 1، ولا تغيير.
-    if (page === null) return { ...prev, todayDate: today };
+    // لا صفحة غير مقروءة بعد آخر قراءة: لا ملء من الصفحة 1، ولا تغيير
+    // في المجموعة — لكن العداد يُضبط على todayCount حتى لا يُرحَّل
+    // عدّاد أمس إلى اليوم عند تبدّل التاريخ (كونان 2026-12-18).
+    if (page === null) return { ...prev, todayDate: today, pagesReadToday: todayCount };
     nextSet.add(page);
     // (1.4.17) السجل يُنشأ هنا إن غاب — لا انتظار لبيانات قديمة.
     return {
@@ -102,7 +104,7 @@ export function applyLogPages(
   }
 
   if (delta < 0) {
-    if (todayCount <= 0) return { ...prev, todayDate: today };
+    if (todayCount <= 0) return { ...prev, todayDate: today, pagesReadToday: todayCount };
     // آخر صفحة سُجّلت اليوم (آخر إدخال في السجل بتاريخ اليوم).
     let removePage: number | null = null;
     for (let i = log.length - 1; i >= 0; i--) {
@@ -115,7 +117,7 @@ export function applyLogPages(
     // مكتملة حتى يبقى العداد والمجموعة متناظرين — لا يُنقَص
     // العداد وحده أبداً.
     if (removePage === null) {
-      if (nextSet.size === 0) return { ...prev, todayDate: today };
+      if (nextSet.size === 0) return { ...prev, todayDate: today, pagesReadToday: todayCount };
       removePage = Math.max(...nextSet);
     }
     nextSet.delete(removePage);

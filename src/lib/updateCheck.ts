@@ -10,7 +10,7 @@ import { discardResponseBody } from './fetchTimeout';
 
 // الإصدار الحالي للتطبيق — يجب رفعه مع كل إصدار جديد، مع
 // package.json و android/app/build.gradle (versionName و versionCode).
-export const CURRENT_VERSION = '1.6.5';
+export const CURRENT_VERSION = '1.6.6';
 
 export interface UpdateInfo {
   /** الإصدار الجديد بدون حرف «v»، مثل «1.4.9». */
