@@ -1,79 +1,43 @@
-# صديق المسلم — المصحف الشريف
+# صديق المسلم (Sadiq Al-Muslim) — Android
 
-تطبيق أندرويد إسلامي متكامل لقراءة القرآن الكريم والاستماع إلى تلاواته، باللغة العربية (RTL)، بواجهة أحادية اللون (أسود/أبيض) بمظهر فاتح وداكن، مع الحفاظ على صفحات المصحف المدني الأصيلة بصيغة SVG بكرتونها الكريمي (يُخفت في الوضع الداكن بفلتر سطوع خفيف).
+Native Android application built with **Kotlin** and **Jetpack Compose** (Material 3), rewritten from the original React + Capacitor app while preserving its core features, RTL Arabic experience, and live data integrations.
 
-## المزايا الأساسية
+## Features
 
-1. **المصحف الشريف (صفحات SVG المدنية)**:
-   - عرض صور صفحات المصحف المدني الحقيقية المطبوعة (من صفحة ١ إلى ٦٠٤) بجودة عالية ورسم عثماني أصيل.
-   - الدعم التام للتقليب بالسحب باللمس والفأرة (السحب نحو اليمين ينتقل إلى الصفحة التالية، والسحب نحو اليسار يعود إلى الصفحة السابقة في القراءة العربية RTL).
-   - الانتقال السريع عبر فهرس السور (١١٤ سورة)، الأجزاء (٣٠ جزءاً)، أو الإدخال المباشر لرقم الصفحة.
-   - حفظ العلامات المرجعية، تحديد الصفحات كمقروءة للختمة، ومتابعة آخر صفحة تم الوصول إليها تلقائياً.
-   - تحكم بحجم عرض صفحات المصحف (تكبير / تصغير العرض).
-   - وضع ليلي متطور يغير واجهة التطبيق والأزرار، ويُخفت صفحة المصحف بفلتر سطوع وتباين خفيف (`brightness(0.85) contrast(0.95)`) لراحة العين، مع بقاء كرتونها الكريمي ظاهراً دون إعادة تلوين.
+- **المصحف (Mushaf Reader)**:
+  - 604 Madani Mushaf SVG pages (`alfurqan.online`) with RTL swipe paging, zoom controls, dark-mode reading comfort, and local page caching.
+  - Customizable Uthmani text reading mode with 9 bundled offline Arabic `.ttf` fonts (KFGQPC Hafs Uthmanic default, Scheherazade New, Amiri, Harmattan, Noto Naskh Arabic, Mada, Noto Sans Arabic, IBM Plex Sans Arabic, Lateef) and optional gold double-frame mode.
+  - Surahs/Juzs/Page index, Quran search, bookmarks, mark-page-read, keep-awake toggle, and ayah action sheet (sample listen, tafsir, bookmark, share PNG card).
+- **يومي (Daily)**:
+  - **مواقيت الصلاة (Prayer Times)**: Astronomical solar calculation, 14 Syrian cities (UTC+3), device GPS location (runtime permission), manual coordinates, calculation methods, Asr madhab, live countdown, and local prayer notifications.
+  - **الأذكار (Adhkar)**: Complete Hisn al-Muslim catalog (Morning, Evening, After Prayer, Sleep, Waking) with time-based suggestion badge, daily progress, increment/decrement counters, and reset.
+- **القرّاء (Reciters)**:
+  - 10 curated MP3Quran v3 reciters with moshaf/riwaya switcher, normalized Arabic search, Juz filter, play-all queue, offline MP3 download/cancel/delete, favourite surahs, and custom playlists.
+  - Floating mini-player with seek, playback speed, sleep timer, repeat modes, queue navigation, and offline badge.
+- **التفسير (Understanding)**:
+  - 6 Quran.com v4 tafsir books (Ibn Kathir, Al-Muyassar, Al-Sa'di, Al-Qurtubi, Al-Baghawi, Al-Wasit) plus English translation (`en.sahih`), safe HTML-to-Compose formatting, expand/collapse, copy, font sizing, sample audio, and share PNG.
+  - Rule-based **Tajweed** coloring with underline accents and complete rule legend.
+- **الختمة (Khatma)**:
+  - Upcoming prayer shortcut, deterministic Ayah of the Day (offline stale fallback + share PNG), reading progress out of 604 pages, daily/longest streak, +1/-1 logging, 30-Juz completion map, duration plans (30/60/90/180/365 days), and local Wird reminders (first, second, evening nudge, test notification).
+- **الإعدادات (Settings)**:
+  - Light / Sepia / Dark / System themes, default reciter, Quran font picker with live preview, reading toggles, tafsir preferences, offline cache stats & clear, JSON backup export/import (via FileProvider & Storage Access Framework — no broad storage permissions), and data source credits.
 
-2. **القرّاء العشرة المعتمدون**:
-   - التلاوات الحية حصرياً من عشرة قرّاء معتمدين بروابط مباشرة من منصة MP3Quran (بدون أي مفاتيح أو وسطاء):
-     1. محمد صديق المنشاوي (القارئ الافتراضي)
-     2. محمد أيوب
-     3. ياسر الدوسري
-     4. أحمد بن حميد بن طالب
-     5. فارس عباد
-     6. محمود خليل الحصري
-     7. مشاري العفاسي
-     8. عبدالباسط عبدالصمد
-     9. سعد الغامدي
-     10. عبدالرحمن السديس
-   - ألبوم لكل قارئ يضم السور المتوفرة لديه لدى المصدر، إمكانية تشغيل السورة المفردة، تشغيل السور المتوفرة بترتيب القائمة، والتحميل للاستماع دون اتصال مع زر إلغاء فوري يدعم `AbortController` وعرض نسبة وسورة التقدم الحالية.
-   - تشغيل عينة آية فردية بصوت القارئ المختار حالياً من نسخة الآية-بآية على Islamic Network CDN (المنشاوي ومحمد أيوب والحصري والعفاسي)، وعند اختيار قارئ ليست له نسخة آية-بآية موثقة تُشغَّل عينة المنشاوي (القارئ الافتراضي) مع عرض اسمه بصراحة كعينة بديلة.
+## Tech Stack
 
-3. **التفسير والتجويد**:
-   - مكتبة تفسير قابلة للاختيار من الإعدادات أو من شاشة التفسير: تفسير ابن كثير، التفسير الميسر، تفسير السعدي، تفسير القرطبي، تفسير البغوي، التفسير الوسيط — كلها بالعربية مباشرة من منصة **Quran.com v4** (مع تخزين مؤقت مستقل لكل كتاب في IndexedDB)، والكتاب المختار يُحفظ ويُعرض في كل موضع.
-   - أو ترجمة إنجليزية (صحيح الدولية — عرض نصي موسوم «ترجمة» لا تفسير).
-   - تعقيم آمن لوسوم HTML وعرض زر «عرض المزيد من التفسير / عرض أقل» للنصوص الطويلة.
-   - تلوين تقريبي لأحكام التجويد في تبويب التفسير مع دليل توضيحي مفصل؛ الوضع النصي يعرض النص العثماني بلون واحد دون تلوين.
+- Kotlin 2.1.10, Jetpack Compose (BOM 2025.02.00), Material 3
+- Kotlinx Serialization JSON, Kotlinx Coroutines
+- Coil + Coil SVG for cached Madani Mushaf pages
+- Android `MediaPlayer`, `AlarmManager`, `FileProvider`, `LocationManager`
+- `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36`
 
-4. **الختمة والورد اليومي**:
-   - آية اليوم (تُختار ببصمة حتمية من التاريخ الميلادي وحده، فتثبت طوال اليوم وتتغير كل يوم) مع إمكانية مشاركتها كصورة PNG مصممة باحترافية أو عبر خيارات المشاركة الأصلية للمتصفح.
-   - متابعة تقدم الختمة (نسبة إنجاز ٦٠٤ صفحة، تحديد الهدف اليومي بصفحات).
-   - تذكير الورد اليومي مع طلب إذن الإشعارات الفعلي (`Notification.requestPermission()`) وإشعارات النظام.
+## Notes
 
-5. **التخزين المؤقت للعمل دون اتصال**:
-   - تُحفظ صفحات المصحف (SVG) التي عرضتها، والسور الصوتية التي حمّلتها، والتفاسير والبيانات التي جُلبت، في `Cache API` و`IndexedDB` فتبقى متاحة دون اتصال؛ أما ما لم يُحمَّل أو يُحفظ بعد فيحتاج اتصالاً. (ليست PWA: لا manifest ولا service worker.)
+- Original `woff2` DigitalKhatt fonts were replaced with KFGQPC Hafs Uthmanic and other bundled `.ttf` fonts supported natively by Android resources.
+- The GitHub delta/APK self-updater from the Capacitor build is intentionally omitted in this native Play-compliant rewrite.
+- Reminders use inexact/idle-safe `AlarmManager` scheduling (no `SCHEDULE_EXACT_ALARM` permission).
 
-## مصادر البيانات الحية
+## Build
 
-- **صفحات المصحف (SVG)**: منصة الفرقان (`https://alfurqan.online/api/v1/quran-text/page/{1-604}`).
-- **الفهرس والبحث والنص العثماني**: واجهة AlQuran Cloud (`https://api.alquran.cloud/v1`).
-- **الترجمة الإنجليزية**: إصدار AlQuran Cloud (ترجمة صحيح الدولية `en.sahih`).
-- **التلاوات الصوتية والقرّاء**: منصة MP3Quran v3 (`https://www.mp3quran.net/api/v3/reciters?language=ar`).
-- **توقيتات الآيات** (لمزامنة الصفحة/الآية أثناء التلاوة): MP3Quran (`https://www.mp3quran.net/api/v3/ayat_timing`).
-- **عينات صوت الآية الواحدة**: Islamic Network CDN (`https://cdn.islamic.network/quran/audio/128/{edition}/{ayah}.mp3`) — للمنشاوي ومحمد أيوب والحصري والعفاسي، وبديل المنشاوي المعلن لغيرهم.
-- **كتب التفسير**: واجهة Quran.com v4 (`https://api.quran.com/api/v4/tafsirs/{14|16|91|90|94|93}/by_ayah/{surah}:{ayah}` — ابن كثير 14، الميسر 16، السعدي 91، القرطبي 90، البغوي 94، الوسيط 93).
-- **الخطوط المضمّنة محلياً**: لآيات المصحف أربعة خطوط قابلة للاختيار من الإعدادات — خط مجمع الملك فهد العثماني (`public/fonts/KFGQPC-HAFS-Uthmanic-Script.ttf`، ترخيصه في `public/fonts/KFGQPC-EULA.txt`، وهو الافتراضي)، وأميري قرآن وشهرزاد الجديد ولطيف (`public/fonts/*-Regular.woff2`، SIL OFL 1.1 ونصوص التراخيص بجانبها) — وخط Amiri النسخي لجسم التفسير (`public/fonts/Amiri-*.woff2`، SIL OFL 1.1 في `public/fonts/Amiri-OFL.txt`).
-
-## طريقة التشغيل والبناء
-
-1. **تثبيت الحزم**:
-   ```bash
-   npm install
-   ```
-
-2. **تشغيل خادم التطوير المحلي**:
-   ```bash
-   npm run dev
-   ```
-
-3. **بناء النسخة للإنتاج**:
-   ```bash
-   npm run build
-   ```
-
-4. **التحقق من صحة النوع (TypeScript)**:
-   ```bash
-   npm run lint
-   ```
-
----
-
-© 2026 Ali Abu Mu'adh — All rights reserved.
+```bash
+./gradlew :app:assembleDebug
+```

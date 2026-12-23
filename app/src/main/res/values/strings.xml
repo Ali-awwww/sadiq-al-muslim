@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">صديق المسلم</string>
+    <string name="app_subtitle">المصحف الشريف</string>
+    <string name="notification_channel_wird_name">تذكير الورد اليومي</string>
+    <string name="notification_channel_wird_desc">تنبيهات لقراءة الورد القرآني اليومي</string>
+    <string name="notification_channel_prayer_name">تنبيهات مواقيت الصلاة</string>
+    <string name="notification_channel_prayer_desc">إشعارات دخول أوقات الصلوات المفروضة</string>
+</resources>
